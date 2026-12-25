@@ -77,7 +77,8 @@ footer{border-top:1px solid var(--line);padding-top:12px;color:var(--dim);font-s
       <input type="text" id="q" placeholder="Search raw lines" aria-label="Search raw lines">
       <label class="dim"><input type="checkbox" id="only"> Flagged only</label>
       <button id="reset">Reset filters</button>
-      <button id="copyIp">Copy public IPs for IOCLens</button>
+      <button id="sendIp">Send public IPs to IOCLens</button>
+      <button id="copyIp">Copy public IPs</button>
       <button id="csv">Export view as CSV</button>
       <span class="dim" id="count"></span>
     </div>
@@ -284,6 +285,16 @@ $('copyIp').onclick=async()=>{
   const ips=[...new Set(view.map(e=>e.ip).filter(isPublic))];
   try{await navigator.clipboard.writeText(ips.join('\n'));$('count').textContent=`${ips.length} IPs copied`}
   catch{$('count').textContent='Clipboard not available'}
+};
+// Handed over in sessionStorage: a new tab gets a copy, nothing goes into a URL
+$('sendIp').onclick=()=>{
+  const ips=[...new Set(view.map(e=>e.ip).filter(isPublic))];
+  if(!ips.length){$('count').textContent='No public IPs in this view';return}
+  try{sessionStorage.setItem('lens.ioc',ips.join('\n'))}
+  catch{$('count').textContent='Could not hand over, use copy instead';return}
+  const tab=window.open('../ioc/index.html');
+  sessionStorage.removeItem('lens.ioc');
+  $('count').textContent=tab?`${ips.length} IPs sent`:'Pop-up blocked, use copy instead';
 };
 $('csv').onclick=()=>{
   /* prefix formula characters so a hostile log line cannot execute in Excel */
