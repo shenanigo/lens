@@ -25,6 +25,14 @@ python3 -m http.server
 
 Then open http://localhost:8000.
 
+## Tests
+
+The IOCLens extraction has tests that run on every push:
+
+```sh
+node --test tests/ioc.test.mjs
+```
+
 ## License
 
 [MIT](LICENSE). `highlight.js` in `syntax/` has its own [BSD 3-Clause license](syntax/highlight.LICENSE).
