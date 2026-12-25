@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IOCLens</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0a0a0a;
+    --panel:#111111;
+    --line:#242424;
+    --fg:#e8e8e8;
+    --dim:#7a7a7a;
+    --accent:#2dd4bf;
+    --bad:#ff5c5c;
+    --ok:#4ade80;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);color:var(--fg);
+    font-family:'IBM Plex Mono',ui-monospace,monospace;
+    font-size:13px;line-height:1.5;
+    min-height:100vh;display:flex;flex-direction:column;
+  }
+  .wrap{max-width:1280px;margin:0 auto;width:100%;padding:20px 20px 24px;flex:1;display:flex;flex-direction:column}
+  a{color:var(--accent)}
+  header{display:flex;align-items:baseline;gap:14px;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:14px}
+  header h1{font-size:16px;font-weight:600;margin:0;letter-spacing:.06em}
+  header h1 span{color:var(--accent)}
+  header .tag{color:var(--dim);font-size:11px}
+  header .counts{margin-left:auto;color:var(--dim);font-size:11px}
+  header .counts b{color:var(--accent);font-weight:600}
+
+  .toolbar{background:var(--panel);border:1px solid var(--line);margin-bottom:14px}
+  .row{display:grid;grid-template-columns:78px 1fr;gap:0 18px;align-items:start;padding:15px 16px}
+  .row + .row{border-top:1px solid var(--line)}
+  .rail{color:var(--dim);font-size:10px;letter-spacing:.14em;padding-top:5px;user-select:none}
+  .controls{display:flex;flex-wrap:wrap;gap:11px 18px;align-items:center}
+  @media(max-width:640px){.row{grid-template-columns:1fr;gap:8px}.rail{padding-top:0}}
+  label{display:flex;align-items:center;gap:7px;color:var(--dim);font-size:11px;white-space:nowrap}
+  label.check{cursor:pointer}
+  input[type=text],input[type=date],select{
+    background:#000;color:var(--fg);border:1px solid var(--line);
+    font-family:inherit;font-size:12px;padding:4px 6px;
+  }
+  input[type=text]:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  input[type=checkbox]{accent-color:var(--accent)}
+  .sep{width:1px;height:18px;background:var(--line)}
+
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .pane{background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;min-height:440px}
+  .pane h2{
+    margin:0;font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;
+    color:var(--dim);padding:8px 12px;border-bottom:1px solid var(--line);
+    display:flex;justify-content:space-between;
+  }
+  textarea{
+    flex:1;background:transparent;border:0;color:var(--fg);resize:none;
+    font-family:inherit;font-size:12px;line-height:1.6;padding:12px;
+  }
+  #out{flex:1;overflow:auto;padding:4px 0}
+
+  .group{border-bottom:1px solid var(--line)}
+  .group:last-child{border-bottom:0}
+  .ghead{
+    display:flex;align-items:center;gap:8px;padding:6px 12px;
+    background:#0d0d0d;color:var(--accent);font-size:11px;letter-spacing:.06em;
+  }
+  .ghead .n{color:var(--dim);margin-left:auto}
+  .ioc{display:flex;align-items:center;gap:8px;padding:3px 12px;font-size:12px}
+  .ioc:hover{background:#161616}
+  .ioc .v{word-break:break-all}
+  .ioc .why{margin-left:auto;color:var(--dim);font-size:10px;white-space:nowrap;padding-left:10px}
+  .empty{color:var(--dim);padding:16px 12px}
+
+  details.sup{border-top:1px solid var(--line);margin-top:4px}
+  details.sup summary{padding:6px 12px;color:var(--dim);cursor:pointer;font-size:11px}
+  details.sup .ioc .v{color:var(--dim);text-decoration:line-through}
+
+  .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}
+  button{
+    background:#000;border:1px solid var(--line);color:var(--fg);
+    font-family:inherit;font-size:12px;padding:6px 12px;cursor:pointer;
+  }
+  button:hover{border-color:var(--accent);color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#000;font-weight:600}
+  button.primary:hover{background:#26b4a2;color:#000}
+  .hint{color:var(--dim);font-size:11px;margin-left:auto}
+  footer{
+    padding:14px 20px;border-top:1px solid var(--line);
+    color:var(--dim);font-size:11px;
+    display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;
+  }
+  footer .priv{color:var(--dim)}
+  footer .handle{color:var(--dim);text-decoration:none;white-space:nowrap}
+  footer .handle:hover{color:var(--accent)}
+  @media(max-width:640px){footer{flex-direction:column;align-items:flex-start;gap:4px}}
+  @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<style>.lensbar{display:flex;flex-wrap:wrap;gap:4px 6px;padding:6px 12px;background:#0a0a0a;border-bottom:1px solid #242424;font:12px/1.6 "IBM Plex Mono",ui-monospace,monospace;flex:none}.lensbar a{color:#8a8a8a;text-decoration:none;padding:2px 8px;border:1px solid transparent}.lensbar a:hover{color:#e8e8e8}.lensbar a[aria-current]{color:var(--a);border-color:var(--a)}@media print{.lensbar{display:none}}</style>
+</head>
+<body>
+<div class="lensbar"><a href="../index.html">Lens</a><a href="../log/index.html" style="--a:#60a5fa">LogLens</a><a href="../ioc/index.html" style="--a:#2dd4bf" aria-current="page">IOCLens</a><a href="../syntax/index.html" style="--a:#a78bfa">SyntaxLens</a><a href="https://threatlens-pied.vercel.app/" style="--a:#FFD000">ThreatLens &#8599;</a></div>
+
+<div class="wrap">
+
+<header>
+  <h1>IOC<span>LENS</span></h1>
+  <span class="tag">extract · validate · normalise · export</span>
+  <span class="counts" id="counts">0 extracted · 0 suppressed · 0 selected</span>
+</header>
+
+<div class="toolbar">
+  <div class="row">
+    <span class="rail">EXTRACT</span>
+    <div class="controls">
+      <label class="check"><input type="checkbox" class="ty" value="ipv4" checked> IPv4</label>
+      <label class="check"><input type="checkbox" class="ty" value="ipv6" checked> IPv6</label>
+      <label class="check"><input type="checkbox" class="ty" value="domain" checked> Domains</label>
+      <label class="check"><input type="checkbox" class="ty" value="url" checked> URLs</label>
+      <label class="check"><input type="checkbox" class="ty" value="email" checked> Emails</label>
+      <label class="check"><input type="checkbox" class="ty" value="sha256" checked> SHA256</label>
+      <label class="check"><input type="checkbox" class="ty" value="sha1" checked> SHA1</label>
+      <label class="check"><input type="checkbox" class="ty" value="md5" checked> MD5</label>
+      <label class="check"><input type="checkbox" class="ty" value="cve" checked> CVEs</label>
+      <div class="sep"></div>
+      <label class="check"><input type="checkbox" id="defang"> Defang output</label>
+    </div>
+  </div>
+  <div class="row">
+    <span class="rail">SUPPRESS</span>
+    <div class="controls">
+      <label class="check"><input type="checkbox" class="nf" value="private" checked> Private / reserved IPs</label>
+      <label class="check"><input type="checkbox" class="nf" value="docs" checked> Documentation ranges</label>
+      <label class="check"><input type="checkbox" class="nf" value="empty" checked> Empty-file hashes</label>
+      <label class="check"><input type="checkbox" class="nf" value="known" checked> Known-good domains</label>
+      <label style="flex:1;min-width:240px">Org allowlist
+        <input type="text" id="allow" placeholder="admin.ch, myvendor.com" style="width:100%">
+      </label>
+    </div>
+  </div>
+  <div class="row">
+    <span class="rail">DEFENDER</span>
+    <div class="controls">
+      <label>Title <input type="text" id="dTitle" style="width:240px"></label>
+      <label>Action
+        <select id="dAction"><option>Audit</option><option>Block</option><option>Warn</option><option>Allow</option></select>
+      </label>
+      <label>Severity
+        <select id="dSev"><option>Informational</option><option>Low</option><option>Medium</option><option selected>High</option></select>
+      </label>
+      <label>Expires
+        <select id="dExp"><option value="30">+30 days</option><option value="90" selected>+90 days</option><option value="365">+1 year</option><option value="">Never</option></select>
+      </label>
+      <label class="check"><input type="checkbox" id="dAlert" checked> Generate alert</label>
+    </div>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="pane">
+    <h2><span>Source</span><span id="srcMeta">0 chars</span></h2>
+    <textarea id="src" spellcheck="false" placeholder="Paste advisory text, mail headers, sandbox output, log lines…"></textarea>
+  </div>
+  <div class="pane">
+    <h2><span>Extracted</span><span id="outMeta"></span></h2>
+    <div id="out"><div class="empty">Nothing yet. Paste something on the left.</div></div>
+  </div>
+</div>
+
+<div class="actions">
+  <button class="primary" id="expDefender">Defender CSV</button>
+  <button id="expKql">KQL block</button>
+  <button id="expWord">Copy table for Word</button>
+  <button id="expMd">Copy Markdown</button>
+  <button id="expPlain">Copy plain list</button>
+  <div class="sep"></div>
+  <button id="selAll">Select all</button>
+  <button id="selNone">Select none</button>
+  <span class="hint" id="hint">Exports only include checked rows.</span>
+</div>
+
+</div>
+
+<footer>
+  <span>&copy; 2026 Shenanigo</span>
+  <span class="priv">IOCLens &middot; runs entirely in your browser &middot; nothing is uploaded</span>
+  <a class="handle" href="https://shenanigo.github.io/">&gt;_ shenanigo</a>
+</footer>
+
+<script>
+/* ---------- embedded TLD list (trimmed IANA set — the single most important false-positive filter) ---------- */
+const TLDS = new Set(("com,org,net,int,edu,gov,mil,arpa,info,biz,name,pro,mobi,asia,tel,travel,jobs,coop,aero,museum,post,xxx,cat," +
+"io,co,me,tv,cc,ws,ly,gl,to,fm,am,sh,ac,tk,ml,ga,cf,gq,su,ru,ua,by,kz,pl,cz,sk,hu,ro,bg,rs,hr,si,ba,mk,al,md,lt,lv,ee," +
+"de,at,ch,li,fr,it,es,pt,nl,be,lu,dk,se,no,fi,is,ie,uk,gb,gr,cy,mt,tr," +
+"us,ca,mx,br,ar,cl,pe,ve,uy,py,bo,ec,cr,pa,gt,hn,ni,sv,do,cu,pr,jm,tt,bs,bb," +
+"cn,hk,mo,tw,jp,kr,kp,in,pk,bd,lk,np,mm,th,vn,la,kh,my,sg,id,ph,bn,mn,uz,kg,tj,tm,af,ir,iq,sy,lb,jo,il,ps,sa,ae,qa,bh,kw,om,ye,ge,az,hm," +
+"au,nz,fj,pg,sb,vu,nc,pf,ws,to,tv,ki,nr,tl," +
+"za,eg,ma,dz,tn,ly,sd,et,ke,ug,tz,rw,bi,so,dj,er,ng,gh,ci,sn,ml,bf,ne,td,cm,cf,ga,cg,cd,ao,zm,zw,mw,mz,bw,na,sz,ls,mg,mu,sc,re,km,cv,gm,gn,gw,lr,sl,st,bj,tg," +
+"eu,app,dev,cloud,ai,xyz,online,site,website,space,store,shop,tech,digital,systems,network,services,solutions,agency,company,group,team,works,zone," +
+"top,club,live,life,world,today,news,media,blog,wiki,link,click,download,stream,host,press,email,center,support,help,tools,codes,software," +
+"page,run,fyi,gg,sh,st,pw,vip,icu,cyou,cfd,sbs,bond,rest,quest,monster,buzz,fun,pics,cam,mom,lol,win,men,loan,date,review,trade,party,science,accountant,faith,cricket," +
+"finance,bank,insurance,capital,fund,money,exchange,trading,market,gold,cash,credit,loans,legal,law,tax,consulting,management,partners,ventures,holdings," +
+"security,expert,guru,ninja,rocks,cool,pizza,coffee,bar,pub,wtf,sucks,fail,gripe" ).split(","));
+
+/* ---------- known-good baseline (extend with the org allowlist field) ---------- */
+const KNOWN_GOOD = ["microsoft.com","windowsupdate.com","windows.com","msftconnecttest.com","msftncsi.com","office.com","office365.com",
+"live.com","outlook.com","azure.com","azureedge.net","msedge.net","microsoftonline.com","sharepoint.com","onedrive.com","skype.com",
+"google.com","googleapis.com","gstatic.com","youtube.com","gvt1.com","apple.com","icloud.com","mozilla.org","mozilla.net",
+"github.com","githubusercontent.com","cloudflare.com","cloudflare.net","akamai.net","akamaiedge.net","digicert.com","verisign.com",
+"letsencrypt.org","sectigo.com","globalsign.com","entrust.net","w3.org","ietf.org","iana.org","example.com","example.org","example.net",
+"admin.ch","ncsc.admin.ch","mitre.org","cisa.gov","nist.gov","first.org"];
+
+const EMPTY_HASHES = new Set([
+  "d41d8cd98f00b204e9800998ecf8427e",
+  "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+  "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "0000000000000000000000000000000000000000000000000000000000000000",
+  "00000000000000000000000000000000"
+]);
+
+const TYPE_ORDER = ["ipv4","ipv6","domain","url","email","sha256","sha1","md5","cve"];
+const TYPE_LABEL = {ipv4:"IPv4",ipv6:"IPv6",domain:"Domain",url:"URL",email:"Email",sha256:"SHA256",sha1:"SHA1",md5:"MD5",cve:"CVE"};
+const DEFENDER_TYPE = {ipv4:"IpAddress",ipv6:"IpAddress",domain:"DomainName",url:"Url",sha256:"FileSha256",sha1:"FileSha1",md5:"FileMd5"};
+
+/* ---------- refang / defang ---------- */
+function refang(t){
+  return t
+    .replace(/h(?:xx|XX|\*\*)p/gi,"http")
+    .replace(/\[\s*(?:\.|dot)\s*\]/gi,".")
+    .replace(/\(\s*(?:\.|dot)\s*\)/gi,".")
+    .replace(/\{\s*(?:\.|dot)\s*\}/gi,".")
+    .replace(/\s+(?:dot|DOT)\s+/g,".")
+    .replace(/\[\s*:\s*\]/g,":")
+    .replace(/\[\s*(?:@|at)\s*\]/gi,"@")
+    .replace(/\(\s*(?:@|at)\s*\)/gi,"@")
+    .replace(/\[\s*:\/\/\s*\]/g,"://")
+    .replace(/\\\./g,".");
+}
+function defang(v,type){
+  if(type==="ipv4"||type==="domain"||type==="url"||type==="email"){
+    let s=v.replace(/\./g,"[.]");
+    if(type==="url") s=s.replace(/^http/i,"hxxp").replace("://","[://]");
+    if(type==="email") s=s.replace("@","[@]");
+    return s;
+  }
+  return v;
+}
+
+/* ---------- validators ---------- */
+const isPrivateIp = ip=>{
+  const o=ip.split(".").map(Number);
+  if(o[0]===10||o[0]===127||o[0]===0) return true;
+  if(o[0]===172&&o[1]>=16&&o[1]<=31) return true;
+  if(o[0]===192&&o[1]===168) return true;
+  if(o[0]===169&&o[1]===254) return true;
+  if(o[0]===100&&o[1]>=64&&o[1]<=127) return true;   // CGNAT
+  if(o[0]>=224) return true;                          // multicast + reserved + broadcast
+  return false;
+};
+const isDocIp = ip=>/^(192\.0\.2\.|198\.51\.100\.|203\.0\.113\.)/.test(ip);
+const validIp = ip=>ip.split(".").every(x=>x.length<=3 && +x<=255);
+
+function validDomain(d){
+  d=d.toLowerCase().replace(/\.$/,"");
+  if(d.length>253) return false;
+  const parts=d.split(".");
+  if(parts.length<2) return false;
+  if(!TLDS.has(parts[parts.length-1])) return false;          // ← kills schtasks.exe, Microsoft.Windows.X, file.txt
+  return parts.every(p=>/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(p));
+}
+const suffixOf=(d,list)=>list.some(k=>d===k||d.endsWith("."+k));
+
+/* ---------- extraction ---------- */
+const RX = {
+  url:    /\bhttps?:\/\/[^\s"'<>\)\]\},]+/gi,
+  email:  /\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/gi,
+  sha256: /(?<![a-f0-9])[a-f0-9]{64}(?![a-f0-9])/gi,
+  sha1:   /(?<![a-f0-9])[a-f0-9]{40}(?![a-f0-9])/gi,
+  md5:    /(?<![a-f0-9])[a-f0-9]{32}(?![a-f0-9])/gi,
+  ipv4:   /(?<![\d.\-])(?:\d{1,3}\.){3}\d{1,3}(?![\d.\-])/g,
+  ipv6:   /(?<![:.\w])(?:[a-f0-9]{1,4}:){2,7}[a-f0-9]{1,4}(?![:.\w])/gi,
+  domain: /(?<![\w.@-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?![\w.-])/gi,
+  cve:    /\bCVE-(?:19|20)\d{2}-\d{4,7}\b/gi
+};
+
+let ITEMS = [];   // {id,type,value,selected,suppressed,why}
+
+function extract(raw){
+  const text = refang(raw);
+  const found = new Map();          // key = type|value
+  const add=(type,value,why="")=>{
+    value = (type==="cve") ? value.toUpperCase() : value.toLowerCase();
+    const k=type+"|"+value;
+    if(!found.has(k)) found.set(k,{id:k,type,value,selected:true,suppressed:!!why,why});
+  };
+
+  const allow = document.getElementById("allow").value
+    .split(/[,\s]+/).map(s=>s.trim().toLowerCase()).filter(Boolean);
+  const nf = new Set([...document.querySelectorAll(".nf:checked")].map(e=>e.value));
+  const goodList = [...(nf.has("known")?KNOWN_GOOD:[]), ...allow];
+
+  let work = text;
+  const consume = rx => {
+    const hits = text.match(rx) || [];
+    work = work.replace(rx, m=>" ".repeat(m.length));
+    return hits;
+  };
+
+  // order matters: greedy composites first, then their components
+  const urls   = consume(RX.url);
+  const emails = consume(RX.email);
+  const s256   = consume(RX.sha256);
+  const s1     = consume(RX.sha1);
+  const md5s   = consume(RX.md5);
+
+  for(const u of urls){
+    add("url",u);
+    try{
+      const h=new URL(u).hostname;
+      if(/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) classifyIp(h);
+      else classifyDomain(h);
+    }catch(e){}
+  }
+  for(const e of emails){
+    add("email",e);
+    classifyDomain(e.split("@")[1]);
+  }
+  for(const h of s256) add("sha256",h, EMPTY_HASHES.has(h.toLowerCase())&&nf.has("empty") ? "empty file" : "");
+  for(const h of s1)   add("sha1",  h, EMPTY_HASHES.has(h.toLowerCase())&&nf.has("empty") ? "empty file" : "");
+  for(const h of md5s) add("md5",   h, EMPTY_HASHES.has(h.toLowerCase())&&nf.has("empty") ? "empty file" : "");
+
+  function classifyIp(ip){
+    if(!validIp(ip)) return;
+    let why="";
+    if(nf.has("docs") && isDocIp(ip))    why="documentation range";
+    else if(nf.has("private") && isPrivateIp(ip)) why="private / reserved";
+    add("ipv4",ip,why);
+  }
+  function classifyDomain(d){
+    if(!d) return;
+    d=d.toLowerCase().replace(/\.$/,"");
+    if(!validDomain(d)) return;
+    const why = suffixOf(d,goodList) ? "allowlisted" : "";
+    add("domain",d,why);
+  }
+
+  (work.match(RX.ipv4)||[]).forEach(classifyIp);
+  (work.match(RX.domain)||[]).forEach(classifyDomain);
+  (work.match(RX.ipv6)||[]).forEach(v=>{ if(v.includes("::")||v.split(":").length>=4) add("ipv6",v); });
+  (work.match(RX.cve)||[]).forEach(v=>add("cve",v));
+
+  // keep prior selection state across re-renders
+  const prev = new Map(ITEMS.map(i=>[i.id,i.selected]));
+  ITEMS = [...found.values()].map(i=>({...i, selected: prev.has(i.id)?prev.get(i.id):true}));
+  render();
+}
+
+/* ---------- render ---------- */
+function activeTypes(){ return new Set([...document.querySelectorAll(".ty:checked")].map(e=>e.value)); }
+function visible(){ const t=activeTypes(); return ITEMS.filter(i=>t.has(i.type)); }
+function exportable(){ return visible().filter(i=>!i.suppressed && i.selected); }
+
+function render(){
+  const out=document.getElementById("out");
+  const vis=visible();
+  const live=vis.filter(i=>!i.suppressed);
+  const sup=vis.filter(i=>i.suppressed);
+  const dfg=document.getElementById("defang").checked;
+
+  if(!vis.length){
+    out.innerHTML='<div class="empty">No indicators found. Check the type filters, or the source may genuinely be clean.</div>';
+  } else {
+    let html="";
+    for(const t of TYPE_ORDER){
+      const rows=live.filter(i=>i.type===t);
+      if(!rows.length) continue;
+      html+=`<div class="group"><div class="ghead">
+        <input type="checkbox" data-grp="${t}" ${rows.every(r=>r.selected)?"checked":""}>
+        ${TYPE_LABEL[t]}<span class="n">${rows.length}</span></div>`;
+      for(const r of rows){
+        html+=`<div class="ioc">
+          <input type="checkbox" data-id="${esc(r.id)}" ${r.selected?"checked":""}>
+          <span class="v">${esc(dfg?defang(r.value,r.type):r.value)}</span></div>`;
+      }
+      html+="</div>";
+    }
+    if(sup.length){
+      html+=`<details class="sup"><summary>Suppressed (${sup.length})</summary>`;
+      for(const r of sup){
+        html+=`<div class="ioc"><span style="width:13px"></span><span class="v">${esc(r.value)}</span><span class="why">${esc(r.why)}</span></div>`;
+      }
+      html+="</details>";
+    }
+    out.innerHTML=html;
+  }
+
+  out.querySelectorAll("input[data-id]").forEach(cb=>cb.onchange=()=>{
+    const it=ITEMS.find(i=>i.id===cb.getAttribute("data-id"));
+    if(it){it.selected=cb.checked;render();}
+  });
+  out.querySelectorAll("input[data-grp]").forEach(cb=>cb.onchange=()=>{
+    ITEMS.filter(i=>i.type===cb.getAttribute("data-grp")&&!i.suppressed).forEach(i=>i.selected=cb.checked);
+    render();
+  });
+
+  document.getElementById("counts").innerHTML =
+    `<b>${live.length}</b> extracted · ${sup.length} suppressed · <b>${exportable().length}</b> selected`;
+  document.getElementById("outMeta").textContent = live.length ? `${new Set(live.map(i=>i.type)).size} types` : "";
+}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+/* ---------- exports ---------- */
+function rows(){ const dfg=document.getElementById("defang").checked;
+  return exportable().map(i=>({...i, out: dfg?defang(i.value,i.type):i.value})); }
+
+function download(name,mime,data){
+  const b=new Blob([data],{type:mime});
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(b); a.download=name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+async function copyText(t,msg){
+  try{ await navigator.clipboard.writeText(t); flash(msg); }
+  catch(e){ flash("Clipboard blocked by the browser."); }
+}
+function flash(msg){
+  const h=document.getElementById("hint"); const old=h.textContent;
+  h.textContent=msg; h.style.color="var(--accent)";
+  setTimeout(()=>{h.textContent=old;h.style.color="";},1800);
+}
+
+document.getElementById("expPlain").onclick=()=>{
+  const r=rows(); if(!r.length) return flash("Nothing selected.");
+  copyText(r.map(i=>i.out).join("\n"), `Copied ${r.length} indicators.`);
+};
+
+document.getElementById("expMd").onclick=()=>{
+  const r=rows(); if(!r.length) return flash("Nothing selected.");
+  let md="| Typ | Indikator |\n|---|---|\n";
+  for(const i of r) md+=`| ${TYPE_LABEL[i.type]} | \`${i.out}\` |\n`;
+  copyText(md,`Copied Markdown table (${r.length} rows).`);
+};
+
+document.getElementById("expWord").onclick=async()=>{
+  const r=rows(); if(!r.length) return flash("Nothing selected.");
+  let html='<table style="border-collapse:collapse;font-family:Consolas,monospace;font-size:9pt">'+
+    '<tr><th style="border:1px solid #999;padding:4px 8px;background:#eee;text-align:left">Typ</th>'+
+    '<th style="border:1px solid #999;padding:4px 8px;background:#eee;text-align:left">Indikator</th></tr>';
+  for(const i of r) html+=`<tr><td style="border:1px solid #999;padding:4px 8px">${TYPE_LABEL[i.type]}</td><td style="border:1px solid #999;padding:4px 8px">${esc(i.out)}</td></tr>`;
+  html+="</table>";
+  try{
+    await navigator.clipboard.write([new ClipboardItem({
+      "text/html": new Blob([html],{type:"text/html"}),
+      "text/plain": new Blob([r.map(i=>i.out).join("\n")],{type:"text/plain"})
+    })]);
+    flash("Copied — paste into Word with Ctrl+V.");
+  }catch(e){ flash("Clipboard blocked — use Copy Markdown instead."); }
+};
+
+document.getElementById("expKql").onclick=()=>{
+  const r=rows(); if(!r.length) return flash("Nothing selected.");
+  const g=t=>r.filter(i=>i.type===t).map(i=>`"${i.value}"`);   // never defang KQL
+  const arr=(name,vals)=>vals.length?`let ${name} = dynamic([${vals.join(",")}]);\n`:"";
+  let k="";
+  k+=arr("MaliciousDomains", g("domain"));
+  k+=arr("MaliciousIPs",     [...g("ipv4"),...g("ipv6")]);
+  k+=arr("MaliciousUrls",    g("url"));
+  k+=arr("MaliciousHashes",  [...g("sha256"),...g("sha1")]);
+  k+=`\nDeviceNetworkEvents\n| where Timestamp > ago(30d)\n`;
+  k+=`| where RemoteUrl has_any (MaliciousDomains) or RemoteIP in (MaliciousIPs)\n`;
+  k+=`| project Timestamp, DeviceName, InitiatingProcessFileName, RemoteUrl, RemoteIP, ReportId\n`;
+  copyText(k,`Copied KQL block.`);
+};
+
+document.getElementById("expDefender").onclick=()=>{
+  const r=rows().filter(i=>DEFENDER_TYPE[i.type]);   // CVEs / emails aren't Defender indicators
+  if(!r.length) return flash("No Defender-compatible indicators selected.");
+  const days=document.getElementById("dExp").value;
+  const exp = days ? new Date(Date.now()+ +days*864e5).toISOString().replace(/\.\d+Z$/,"Z") : "";
+  const title=document.getElementById("dTitle").value;
+  const action=document.getElementById("dAction").value;
+  const sev=document.getElementById("dSev").value;
+  const alert=document.getElementById("dAlert").checked?"TRUE":"FALSE";
+  const q=s=>`"${String(s).replace(/"/g,'""')}"`;
+
+  const head="IndicatorType,IndicatorValue,ExpirationTime,Action,Severity,Title,Description,RecommendedActions,RbacGroupNames,Category,MitreTechniques,GenerateAlert";
+  const lines=r.map(i=>[
+    DEFENDER_TYPE[i.type], i.value, exp, action, sev,
+    q(title), q(`${TYPE_LABEL[i.type]} indicator imported via IOCLens`), q(""), q(""), q(""), q(""), alert
+  ].join(","));
+
+  const md5n=r.filter(i=>i.type==="md5").length;
+  if(md5n) flash(`Exported ${r.length} — note: ${md5n} MD5 (deprecated for blocking).`);
+  else flash(`Exported ${r.length} indicators.`);
+  download("defender-indicators.csv","text/csv",[head,...lines].join("\n"));
+};
+
+document.getElementById("selAll").onclick=()=>{ITEMS.forEach(i=>{if(!i.suppressed)i.selected=true});render();};
+document.getElementById("selNone").onclick=()=>{ITEMS.forEach(i=>i.selected=false);render();};
+
+/* ---------- wiring ---------- */
+const src=document.getElementById("src");
+const run=()=>{
+  document.getElementById("srcMeta").textContent=`${src.value.length} chars`;
+  extract(src.value);
+};
+let t; src.addEventListener("input",()=>{clearTimeout(t);t=setTimeout(run,120);});
+document.querySelectorAll(".ty").forEach(e=>e.onchange=render);
+document.getElementById("defang").onchange=render;
+document.querySelectorAll(".nf").forEach(e=>e.onchange=run);
+document.getElementById("allow").addEventListener("input",()=>{clearTimeout(t);t=setTimeout(run,250);});
+
+/* default Defender title: IOC Import YYYY-MM-DD-hh-mm-ss (local time, set once at load) */
+(function(){
+  const p=n=>String(n).padStart(2,"0");
+  const d=new Date();
+  const stamp=`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}-${p(d.getHours())}-${p(d.getMinutes())}-${p(d.getSeconds())}`;
+  document.getElementById("dTitle").value=`IOC Import ${stamp}`;
+})();
+
+src.value = `Beispiel — GovCERT advisory excerpt:
+
+The loader beacons to hxxps://cdn-update[.]shenanigo-test[.]xyz/api/v2/push and
+falls back to 185[.]220[.]101[.]45 over TCP/443. A second C2 was observed at
+203.0.113.77 (documentation range, should be suppressed).
+
+Payload SHA256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+Dropper MD5:    d41d8cd98f00b204e9800998ecf8427e
+Legit binary:   schtasks.exe launched from C:\\Users\\Public\\update.txt
+
+Contact: abuse[at]cdn-update[.]shenanigo-test[.]xyz
+Internal beacon seen from 10.20.30.40 and 192.168.1.15.
+Telemetry forwarded to security-hub.ncsc.admin.ch. Related: CVE-2026-21418.`;
+run();
+</script>
+</body>
+</html>
