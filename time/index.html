@@ -44,10 +44,10 @@ dt{color:#8a8a8a}dd{margin:0;word-break:break-word;white-space:pre-wrap}
 <body>
 <div class="lensbar"><a href="../index.html">Lens</a><a href="../log/index.html" style="--a:#60a5fa">LogLens</a><a href="../ioc/index.html" style="--a:#2dd4bf">IOCLens</a><a href="../syntax/index.html" style="--a:#a78bfa">SyntaxLens</a><a href="index.html" style="--a:#fb7185" aria-current="page">TimelineLens</a><a href="https://threatlens-pied.vercel.app/" style="--a:#FFD000">ThreatLens &#8599;</a></div>
 <main>
-<header><h1>TIMELINE<span>LENS</span></h1><p class="dim">Merge CSV and JSON exports into one incident timeline. Everything stays in your browser. Times are shown in UTC.</p></header>
-<div id="drop">Drop CSV, TSV, JSON or JSONL files here, or
+<header><h1>TIMELINE<span>LENS</span></h1><p class="dim">Merge Windows event logs, CSV and JSON exports into one incident timeline. Everything stays in your browser. Times are shown in UTC.</p></header>
+<div id="drop">Drop EVTX, CSV, TSV, JSON or JSONL files here, or
   <button id="pick">choose files</button> <button id="sample">load sample</button>
-  <input id="file" type="file" multiple accept=".csv,.tsv,.json,.jsonl,.txt,.log">
+  <input id="file" type="file" multiple accept=".evtx,.csv,.tsv,.json,.jsonl,.txt,.log">
 </div>
 <div id="sources"></div>
 <div class="row">
@@ -133,12 +133,16 @@ function detectTime(records){
     .filter(c=>c.hits).sort((a,b)=>rank(a.k)-rank(b.k)||b.hits-a.hits)[0]?.k||"";
 }
 
-function toEvents(records,column,source){
+// Windows events read better with field names, without GUIDs and the repeated time
+const EVTX_QUIET=/^(TimeCreated|EventID|Computer|Provider|Channel|RecordID|UserID|UtcTime|RuleName)$|Guid$/;
+const evtxText=f=>[`EventID ${f.EventID}`,f.Computer,...Object.entries(f).filter(([k,v])=>v!==""&&v!=="-"&&!EVTX_QUIET.test(k)).map(([k,v])=>`${k}=${v}`)].join(" · ");
+
+function toEvents(records,column,source,evtx=false){
   const parts=column.split("+");
   return records.map(fields=>({
     source, fields, marked:false,
     time:parseTime(parts.map(p=>fields[p]??"").join(" ")),
-    text:Object.entries(fields).filter(([k,v])=>v!==""&&!parts.includes(k)).map(([,v])=>v).join(" · "),
+    text:evtx ? evtxText(fields) : Object.entries(fields).filter(([k,v])=>v!==""&&!parts.includes(k)).map(([,v])=>v).join(" · "),
   }));
 }
 
@@ -159,21 +163,210 @@ const toCsv=events=>["time_utc,source,marked,event",...events.map(e=>[stamp(e.ti
 const mdCell=v=>String(v).replace(/\\/g,"\\\\").replace(/\|/g,"\\|").replace(/</g,"&lt;").replace(/\s+/g," ");
 const toMarkdown=events=>["| Time (UTC) | Source | Event |","| --- | --- | --- |",...events.map(e=>`| ${stamp(e.time)} | ${mdCell(e.source)} | ${mdCell(e.text)} |`)].join("\n");
 
+/* ---------- evtx ---------- */
+// Windows event logs: 4 KB file header, then 64 KB chunks of records in binary XML.
+function parseEvtx(buffer){
+  const view=new DataView(buffer), bytes=new Uint8Array(buffer);
+  if(buffer.byteLength<4096 || String.fromCharCode(...bytes.subarray(0,7))!=="ElfFile") throw new Error("not an EVTX file");
+  const utf16=new TextDecoder("utf-16le"), latin=new TextDecoder("windows-1252");
+  const records=[]; let damaged=0;
+  for(let chunk=4096; chunk+512<=buffer.byteLength; chunk+=65536){
+    if(String.fromCharCode(...bytes.subarray(chunk,chunk+7))!=="ElfChnk") continue;
+    const free=Math.min(view.getUint32(chunk+48,true),65536);         // free space offset
+    const end=Math.min(chunk+free,buffer.byteLength);                 // the file may be cut off
+    let pos=chunk+512;
+    while(pos+28<=end && view.getUint32(pos,true)===0x2a2a){
+      const size=view.getUint32(pos+4,true);
+      if(size<28 || pos+size>end){ damaged++; break; }
+      try{
+        const root={name:"",attrs:{},kids:[]};
+        readFragment({pos:pos+24,chunk,end:pos+size-4,depth:0},root,null,false);
+        records.push(toRecord(root,view.getBigUint64(pos+8,true)));
+      }catch{ damaged++; }
+      pos+=size;
+    }
+  }
+  return {records,damaged};
+
+  function name(c){
+    const offset=view.getUint32(c.pos,true); c.pos+=4;
+    const at=c.chunk+offset, length=view.getUint16(at+6,true);
+    if(at===c.pos) c.pos+=10+length*2;                                // stored inline
+    return utf16.decode(bytes.subarray(at+8,at+8+length*2));
+  }
+  function text(c){
+    const length=view.getUint16(c.pos,true); c.pos+=2+length*2;
+    return utf16.decode(bytes.subarray(c.pos-length*2,c.pos));
+  }
+
+  // Appends elements and text to "parent" until the fragment or element ends
+  function readFragment(c,parent,values,inTemplate){
+    if(++c.depth>64) throw new Error("nesting too deep");
+    while(c.pos<c.end){
+      const token=view.getUint8(c.pos++), kind=token&0x0f, more=token&0x40;
+      if(kind===0x00 || kind===0x02 || kind===0x03 || kind===0x04){ c.pos--; break; }
+      if(kind===0x0f) c.pos+=3;                                        // fragment header
+      else if(kind===0x0c) template(c,parent);
+      else if(kind===0x01){
+        if(inTemplate) c.pos+=2;                                       // dependency id
+        c.pos+=4;                                                      // element size
+        const element={name:name(c),attrs:{},kids:[]};
+        if(more){
+          c.pos+=4;                                                    // attribute list size
+          let next;
+          do{
+            next=view.getUint8(c.pos++)&0x40;
+            const key=name(c), holder={kids:[]};
+            readValue(c,holder,values,inTemplate);
+            if(holder.kids.length) element.attrs[key]=holder.kids.join("");
+          }while(next);
+        }
+        const close=view.getUint8(c.pos++);
+        if(close===0x02){ readFragment(c,element,values,inTemplate); c.pos++; }
+        parent.kids.push(element);
+      }
+      else { c.pos--; readValue(c,parent,values,inTemplate); }
+    }
+    c.depth--;
+  }
+
+  // One piece of content: literal text, a reference, or a template substitution
+  function readValue(c,parent,values,inTemplate){
+    const token=view.getUint8(c.pos++), kind=token&0x0f;
+    if(kind===0x05){ c.pos++; parent.kids.push(text(c)); }
+    else if(kind===0x07) parent.kids.push(text(c));                    // CDATA
+    else if(kind===0x08){ parent.kids.push(String.fromCharCode(view.getUint16(c.pos,true))); c.pos+=2; }
+    else if(kind===0x09){ const n=name(c); parent.kids.push({amp:"&",lt:"<",gt:">",quot:'"',apos:"'"}[n]??`&${n};`); }
+    else if(kind===0x0a) name(c);                                      // processing instruction
+    else if(kind===0x0b) text(c);
+    else if((kind===0x0d||kind===0x0e) && values){
+      const index=view.getUint16(c.pos,true); c.pos+=3;
+      const v=values[index];
+      if(!v || v.type===0x00) return;
+      if(v.type===0x21) readFragment({pos:v.pos,chunk:c.chunk,end:v.pos+v.size,depth:c.depth},parent,null,false);
+      else { const s=format(v); if(s!=="") parent.kids.push(s); }
+    }
+    else throw new Error("unknown token "+token);
+  }
+
+  function template(c,parent){
+    c.pos+=5;                                                          // unknown byte, template id
+    const at=c.chunk+view.getUint32(c.pos,true); c.pos+=4;
+    const length=view.getUint32(at+20,true);
+    if(at===c.pos) c.pos+=24+length;                                   // definition is inline
+    const count=view.getUint32(c.pos,true); c.pos+=4;
+    if(count>4096) throw new Error("too many values");
+    let data=c.pos+count*4;
+    const values=[];
+    for(let i=0;i<count;i++){
+      const size=view.getUint16(c.pos,true), type=view.getUint8(c.pos+2);
+      values.push({pos:data,size,type}); data+=size; c.pos+=4;
+    }
+    c.pos=data;
+    readFragment({pos:at+24,chunk:c.chunk,end:at+24+length,depth:c.depth},parent,values,true);
+  }
+
+  function filetime(at){
+    const ticks=view.getBigUint64(at,true);
+    const ms=Number(ticks/10000n)-11644473600000;
+    return new Date(ms).toISOString().slice(0,19)+"."+String(ticks%10000000n).padStart(7,"0")+"Z";
+  }
+  function guid(at){
+    const hex=(from,to,reverse)=>{ const h=[...bytes.subarray(at+from,at+to)].map(b=>b.toString(16).padStart(2,"0")); return (reverse?h.reverse():h).join(""); };
+    return `{${hex(0,4,true)}-${hex(4,6,true)}-${hex(6,8,true)}-${hex(8,10)}-${hex(10,16)}}`;
+  }
+  function sid(at){
+    let authority=0; for(let i=2;i<8;i++) authority=authority*256+view.getUint8(at+i);
+    let s=`S-${view.getUint8(at)}-${authority}`;
+    for(let i=0;i<view.getUint8(at+1);i++) s+="-"+view.getUint32(at+8+i*4,true);
+    return s;
+  }
+  function format({pos,size,type}){
+    const raw=bytes.subarray(pos,pos+size);
+    if(type&0x80){                                                     // array
+      if(type===0x81) return utf16.decode(raw).replace(/\0+$/,"").split("\0").join(", ");
+      const width={3:1,4:1,5:2,6:2,7:4,8:4,9:8,10:8,11:4,12:8,13:4,15:16,17:8,20:4,21:8}[type&0x7f];
+      if(!width) return format({pos,size,type:0x0e});
+      return Array.from({length:Math.floor(size/width)},(_,i)=>format({pos:pos+i*width,size:width,type:type&0x7f})).join(", ");
+    }
+    switch(type){
+      case 0x01: return utf16.decode(raw).replace(/\0+$/,"");
+      case 0x02: return latin.decode(raw).replace(/\0+$/,"");
+      case 0x03: return String(view.getInt8(pos));
+      case 0x04: return String(view.getUint8(pos));
+      case 0x05: return String(view.getInt16(pos,true));
+      case 0x06: return String(view.getUint16(pos,true));
+      case 0x07: return String(view.getInt32(pos,true));
+      case 0x08: return String(view.getUint32(pos,true));
+      case 0x09: return String(view.getBigInt64(pos,true));
+      case 0x0a: return String(view.getBigUint64(pos,true));
+      case 0x0b: return String(view.getFloat32(pos,true));
+      case 0x0c: return String(view.getFloat64(pos,true));
+      case 0x0d: return view.getUint32(pos,true)?"true":"false";
+      case 0x0f: return guid(pos);
+      case 0x10: return "0x"+(size===8?view.getBigUint64(pos,true):BigInt(view.getUint32(pos,true))).toString(16);
+      case 0x11: return filetime(pos);
+      case 0x12: { const w=i=>view.getUint16(pos+i*2,true);            // SYSTEMTIME
+        return new Date(Date.UTC(w(0),w(1)-1,w(3),w(4),w(5),w(6),w(7))).toISOString(); }
+      case 0x13: return sid(pos);
+      case 0x14: return "0x"+view.getUint32(pos,true).toString(16);
+      case 0x15: return "0x"+view.getBigUint64(pos,true).toString(16);
+      default:   return [...raw].map(b=>b.toString(16).padStart(2,"0")).join("").toUpperCase();
+    }
+  }
+}
+
+// One flat row per event: the common System fields first, then everything in EventData or UserData
+function toRecord(root,recordId){
+  const children=e=>e.kids.filter(k=>typeof k!=="string");
+  const value=e=>e.kids.filter(k=>typeof k==="string").join("");
+  const event=children(root).find(e=>e.name==="Event");
+  if(!event) throw new Error("no Event element");
+  const system=children(event).find(e=>e.name==="System");
+  const s=Object.fromEntries((system?children(system):[]).map(e=>[e.name,e]));
+  const record={
+    TimeCreated:s.TimeCreated?.attrs.SystemTime??"",
+    EventID:s.EventID?value(s.EventID):"",
+    Provider:s.Provider?.attrs.Name??"",
+    Computer:s.Computer?value(s.Computer):"",
+    Channel:s.Channel?value(s.Channel):"",
+  };
+  if(s.Security?.attrs.UserID) record.UserID=s.Security.attrs.UserID;
+  record.RecordID=String(recordId);
+  const add=(key,v)=>{
+    if(v==="") return;
+    let k=key; for(let n=2;Object.hasOwn(record,k);n++) k=`${key} ${n}`;
+    record[k]=v;
+  };
+  const walk=e=>{
+    const kids=children(e);
+    const key=e.name==="Data" ? e.attrs.Name??"Data" : e.name;
+    if(!kids.length) add(key,value(e));
+    else kids.forEach(walk);
+  };
+  children(event).filter(e=>e!==system).forEach(section=>children(section).forEach(walk));
+  return record;
+}
+
 /* ---------- render ---------- */
 const $=id=>document.getElementById(id);
 const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e;};
 const COLORS=["#fb7185","#60a5fa","#2dd4bf","#fbbf24","#a78bfa","#4ade80"];
 let SOURCES=[], limit=500, shown=[];
 
-function addSource(name,text){
-  let records;
-  try{ records=parseRecords(text); }catch{ records=[]; }
+function addSource(name,data){
+  let records=[], damaged=0;
+  const evtx=typeof data!=="string";
+  try{
+    if(evtx) ({records,damaged}=parseEvtx(data));
+    else records=parseRecords(data);
+  }catch{ records=[]; }
   let unique=name; for(let n=2;SOURCES.some(s=>s.name===unique);n++) unique=`${name} (${n})`;
-  const s={name:unique,records,color:COLORS[SOURCES.length%COLORS.length],hidden:false};
-  setColumn(s,detectTime(records));
+  const s={name:unique,records,damaged,evtx,color:COLORS[SOURCES.length%COLORS.length],hidden:false};
+  setColumn(s,evtx&&records.length?"TimeCreated":detectTime(records));
   SOURCES.push(s); drawSources(); draw();
 }
-function setColumn(s,column){ s.column=column; s.events=column?toEvents(s.records,column,s.name):[]; }
+function setColumn(s,column){ s.column=column; s.events=column?toEvents(s.records,column,s.name,s.evtx):[]; }
 
 function drawSources(){
   $("sources").replaceChildren(...SOURCES.map(s=>{
@@ -187,8 +380,9 @@ function drawSources(){
     select.onchange=()=>{setColumn(s,select.value);drawSources();draw();};
     const bad=s.records.length-s.events.filter(e=>e.time!==null).length;
     const info=!s.records.length?"could not be read":bad?`${bad} of ${s.records.length} rows without a readable time, not shown`:`${s.records.length} rows`;
+    const broken=s.damaged?`, ${s.damaged} damaged records skipped`:"";
     const box=el("div",{className:"src"},el("label",{},show," ",el("b",{textContent:s.name})),el("span",{className:"dim",textContent:"time:"}),select,
-      el("span",{className:bad||!s.records.length?"warn":"dim",textContent:info}));
+      el("span",{className:bad||broken||!s.records.length?"warn":"dim",textContent:info+broken}));
     box.style.setProperty("--c",s.color);
     return box;
   }));
@@ -238,7 +432,15 @@ function draw(){
 }
 
 /* ---------- wiring ---------- */
-const load=async files=>{ for(const f of files) addSource(f.name,await f.text()); };
+const load=async files=>{
+  for(const f of files){
+    $("count").textContent=`Reading ${f.name}…`;
+    const evtx=String.fromCharCode(...new Uint8Array(await f.slice(0,7).arrayBuffer()))==="ElfFile";
+    const data=evtx?await f.arrayBuffer():await f.text();
+    await new Promise(done=>setTimeout(done));   // let the message show
+    addSource(f.name,data);
+  }
+};
 $("pick").onclick=()=>$("file").click();
 $("file").onchange=e=>{ load([...e.target.files]); e.target.value=""; };
 for(const type of ["dragover","dragleave","drop"]) document.addEventListener(type,e=>{
