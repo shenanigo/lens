@@ -537,6 +537,11 @@ Legit binary:   schtasks.exe launched from C:\\Users\\Public\\update.txt
 Contact: abuse[at]cdn-update[.]shenanigo-test[.]xyz
 Internal beacon seen from 10.20.30.40 and 192.168.1.15.
 Telemetry forwarded to security-hub.ncsc.admin.ch. Related: CVE-2026-21418.`;
+/* IPs sent over from LogLens replace the sample text */
+try{
+  const sent=sessionStorage.getItem("lens.ioc");
+  if(sent){src.value=sent;sessionStorage.removeItem("lens.ioc");}
+}catch{}
 run();
 </script>
 </body>
