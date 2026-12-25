@@ -85,3 +85,34 @@ test("reads compressed IPv6 and ignores times and MAC addresses", () => {
   assert.deepEqual(live("peer 2001:4860:4860::8888 seen"), ["ipv6 2001:4860:4860::8888"]);
   assert.deepEqual(live("at 12:34:56 from 00:1a:2b:3c:4d:5e"), []);
 });
+
+function query(fn, items) {
+  const context = vm.createContext({ document: {}, URL, render() {} });
+  vm.runInContext(logic, context);
+  context.items = items;
+  return vm.runInContext(`${fn}(items)`, context);
+}
+const ioc = (type, value) => ({ type, value });
+
+test("SPL export covers domains with subdomains, IPs, URLs and hashes", () => {
+  const spl = query("buildSpl", [ioc("domain", "bad-site.xyz"), ioc("ipv4", "45.83.12.7"),
+    ioc("url", "https://bad-site.xyz/a.php"), ioc("sha256", "c".repeat(64))]);
+  assert.match(spl, /QueryName IN \("bad-site\.xyz", "\*\.bad-site\.xyz"\)/);
+  assert.match(spl, /DestinationIp IN \("45\.83\.12\.7"\)/);
+  assert.match(spl, /index=proxy url IN/);
+  assert.match(spl, /Hashes IN \("\*SHA256=c{64}\*"\)/);
+});
+
+test("KQL export searches file events for hashes and only declares what it uses", () => {
+  const kql = query("buildKql", [ioc("md5", "a".repeat(32))]);
+  assert.match(kql, /DeviceFileEvents/);
+  assert.match(kql, /MD5 in~ \(MaliciousMd5\)/);
+  assert.doesNotMatch(kql, /DeviceNetworkEvents|MaliciousDomains/);
+});
+
+test("both exports escape quotes and return nothing for CVEs alone", () => {
+  for (const fn of ["buildKql", "buildSpl"]) {
+    assert.equal(query(fn, [ioc("cve", "CVE-2021-22204")]), "");
+    assert.ok(query(fn, [ioc("url", 'https://x.xyz/"a')]).includes('/\\"a'));
+  }
+});

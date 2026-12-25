@@ -177,6 +177,7 @@
 <div class="actions">
   <button class="primary" id="expDefender">Defender CSV</button>
   <button id="expKql">KQL block</button>
+  <button id="expSpl">SPL block</button>
   <button id="expWord">Copy table for Word</button>
   <button id="expMd">Copy Markdown</button>
   <button id="expPlain">Copy plain list</button>
@@ -366,6 +367,59 @@ function extract(raw){
   render();
 }
 
+/* ---------- hunting queries ---------- */
+// Shared by the KQL and SPL export. Values are never defanged here.
+function byType(items){
+  const g=(...types)=>items.filter(i=>types.includes(i.type))
+    .map(i=>'"'+String(i.value).replace(/\\/g,"\\\\").replace(/"/g,'\\"')+'"');
+  return {domains:g("domain"), ips:g("ipv4","ipv6"), urls:g("url"),
+          sha256:g("sha256"), sha1:g("sha1"), md5:g("md5")};
+}
+
+function buildKql(items){
+  const t=byType(items);
+  let lets="";
+  const def=(name,vals)=>{ if(vals.length) lets+=`let ${name} = dynamic([${vals.join(",")}]);\n`; return vals.length; };
+  const net=[];
+  if(def("MaliciousDomains",t.domains)) net.push("RemoteUrl has_any (MaliciousDomains)");
+  if(def("MaliciousIPs",t.ips))         net.push("RemoteIP in (MaliciousIPs)");
+  if(def("MaliciousUrls",t.urls))       net.push("RemoteUrl has_any (MaliciousUrls)");
+  const file=[];
+  for(const [name,col,vals] of [["MaliciousSha256","SHA256",t.sha256],["MaliciousSha1","SHA1",t.sha1],["MaliciousMd5","MD5",t.md5]])
+    if(def(name,vals)) file.push(`${col} in~ (${name})`);
+  const parts=[];
+  if(net.length) parts.push(`DeviceNetworkEvents
+| where Timestamp > ago(30d)
+| where ${net.join(" or ")}
+| project Timestamp, DeviceName, InitiatingProcessFileName, RemoteUrl, RemoteIP, ReportId`);
+  if(file.length) parts.push(`DeviceFileEvents
+| where Timestamp > ago(30d)
+| where ${file.join(" or ")}
+| project Timestamp, DeviceName, InitiatingProcessFileName, FileName, FolderPath, SHA256, ReportId`);
+  if(!parts.length) return "";
+  const query=parts.length>1 ? `union\n(${parts[0]}),\n(${parts[1]})` : parts[0];
+  return `${lets}\n${query}\n`;
+}
+
+function buildSpl(items){
+  const t=byType(items);
+  const clauses=[];
+  if(t.domains.length){
+    const names=t.domains.flatMap(d=>[d,'"*.'+d.slice(1)]);
+    clauses.push(`(index=sysmon EventCode=22 QueryName IN (${names.join(", ")}))`);
+  }
+  if(t.ips.length) clauses.push(`(index=sysmon EventCode=3 DestinationIp IN (${t.ips.join(", ")}))`);
+  if(t.urls.length) clauses.push(`(index=proxy url IN (${t.urls.join(", ")}))`);
+  const hashes=[["SHA256",t.sha256],["SHA1",t.sha1],["MD5",t.md5]]
+    .flatMap(([alg,vals])=>vals.map(v=>`"*${alg}=${v.slice(1,-1)}*"`));
+  if(hashes.length) clauses.push(`(index=sysmon EventCode IN (1,6,7,15,23,29) Hashes IN (${hashes.join(", ")}))`);
+  if(!clauses.length) return "";
+  return `earliest=-30d ${clauses.join("\n    OR ")}
+| table _time host Image QueryName DestinationIp url Hashes
+| sort - _time
+`;
+}
+
 /* ---------- render ---------- */
 function activeTypes(){ return new Set([...document.querySelectorAll(".ty:checked")].map(e=>e.value)); }
 function visible(){ const t=activeTypes(); return ITEMS.filter(i=>t.has(i.type)); }
@@ -468,20 +522,14 @@ document.getElementById("expWord").onclick=async()=>{
   }catch(e){ flash("Clipboard blocked — use Copy Markdown instead."); }
 };
 
-document.getElementById("expKql").onclick=()=>{
+function copyQuery(build,label){
   const r=rows(); if(!r.length) return flash("Nothing selected.");
-  const g=t=>r.filter(i=>i.type===t).map(i=>`"${i.value}"`);   // never defang KQL
-  const arr=(name,vals)=>vals.length?`let ${name} = dynamic([${vals.join(",")}]);\n`:"";
-  let k="";
-  k+=arr("MaliciousDomains", g("domain"));
-  k+=arr("MaliciousIPs",     [...g("ipv4"),...g("ipv6")]);
-  k+=arr("MaliciousUrls",    g("url"));
-  k+=arr("MaliciousHashes",  [...g("sha256"),...g("sha1")]);
-  k+=`\nDeviceNetworkEvents\n| where Timestamp > ago(30d)\n`;
-  k+=`| where RemoteUrl has_any (MaliciousDomains) or RemoteIP in (MaliciousIPs)\n`;
-  k+=`| project Timestamp, DeviceName, InitiatingProcessFileName, RemoteUrl, RemoteIP, ReportId\n`;
-  copyText(k,`Copied KQL block.`);
-};
+  const q=build(r);
+  if(!q) return flash("Select a domain, IP, URL or hash.");
+  copyText(q,`Copied ${label} block.`);
+}
+document.getElementById("expKql").onclick=()=>copyQuery(buildKql,"KQL");
+document.getElementById("expSpl").onclick=()=>copyQuery(buildSpl,"SPL");
 
 document.getElementById("expDefender").onclick=()=>{
   const r=rows().filter(i=>DEFENDER_TYPE[i.type]);   // CVEs / emails aren't Defender indicators
