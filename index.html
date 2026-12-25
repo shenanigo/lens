@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lens Framework</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0a0a0a;color:#e8e8e8;font:0.875rem/1.6 'IBM Plex Mono',ui-monospace,monospace}
+main{max-width:960px;margin:0 auto;padding:40px 20px}
+h1{font-size:1.5rem;margin:0;letter-spacing:.08em}
+header p,footer,small{color:#8a8a8a}
+header{border-bottom:1px solid #242424;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:14px}
+article{background:#111;border:1px solid #242424;border-top:2px solid var(--a);padding:18px;display:flex;flex-direction:column}
+h2{font-size:1.05rem;margin:6px 0;letter-spacing:.06em}h2 span{color:var(--a)}
+article p{color:#b0b0b0;margin:0 0 16px;flex:1}
+nav{display:flex;flex-wrap:wrap;gap:10px}
+a{color:#8a8a8a}
+nav a{border:1px solid #242424;padding:7px 12px;text-decoration:none}
+nav a.open{color:var(--a);border-color:var(--a)}
+nav a.open:hover{background:var(--a);color:#000}
+a:focus-visible{outline:2px solid #e8e8e8;outline-offset:2px}
+footer{border-top:1px solid #242424;margin-top:24px;padding-top:14px;font-size:.75rem}
+</style>
+</head>
+<body>
+<main>
+<header><h1>LENS FRAMEWORK</h1><p>Small security tools for one workflow: watch, find, extract, report.</p></header>
+<div class="grid">
+<article style="--a:#FFD000">
+  <small>01 · watch</small>
+  <h2>THREAT<span>LENS</span></h2>
+  <p>CTI feed aggregator: known exploited and critical vulnerabilities, with a filter for your stack.</p>
+  <nav><a class="open" href="https://threatlens-pied.vercel.app/">Open ThreatLens</a><a href="https://github.com/shenanigo/threatlens">Source</a></nav>
+</article>
+<article style="--a:#60a5fa">
+  <small>02 · find</small>
+  <h2>LOG<span>LENS</span></h2>
+  <p>Parses IIS, Apache and Nginx access logs, flags suspicious requests and lets you pivot.</p>
+  <nav><a class="open" href="https://shenanigo.github.io/loglens/">Open LogLens</a><a href="https://github.com/shenanigo/loglens">Source</a></nav>
+</article>
+<article style="--a:#2dd4bf">
+  <small>03 · extract</small>
+  <h2>IOC<span>LENS</span></h2>
+  <p>Extracts, validates and normalises indicators, then exports for Defender, KQL or Word.</p>
+  <nav><a class="open" href="https://shenanigo.github.io/ioclens/">Open IOCLens</a><a href="https://github.com/shenanigo/ioclens">Source</a></nav>
+</article>
+<article style="--a:#a78bfa">
+  <small>04 · report</small>
+  <h2>SYNTAX<span>LENS</span></h2>
+  <p>Syntax highlighting that survives the paste into Word, with defanging and image export.</p>
+  <nav><a class="open" href="https://shenanigo.github.io/syntaxlens/">Open SyntaxLens</a><a href="https://github.com/shenanigo/syntaxlens">Source</a></nav>
+</article>
+</div>
+<footer>Runs in your browser; ThreatLens loads its feeds through a server function. &middot; <a href="https://shenanigo.github.io/">&gt;_ shenanigo</a></footer>
+</main>
+</body>
+</html>
