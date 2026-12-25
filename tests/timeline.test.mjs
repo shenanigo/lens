@@ -106,3 +106,12 @@ test("counts damaged EVTX records and refuses other files", () => {
   assert.deepEqual(sampleInput(sampleEvtx({ size: 999999 })), { records: [], damaged: 1 });
   assert.throws(() => sampleInput(new ArrayBuffer(5000)), /not an EVTX file/);
 });
+
+test("reads a Splunk JSON export with a zone name", () => {
+  const line = (n, raw) => JSON.stringify({ preview: false, offset: n, result: { host: "web1", _serial: String(n), date_hour: "16",
+    _raw: raw, _time: "2016-08-24 10:37:13.000 MDT" } });
+  const records = run("parseRecords(input)", line(0, "GET /") + "\n" + line(1, "POST /x") + "\n");
+  assert.deepEqual(records[0], { host: "web1", _raw: "GET /", _time: "2016-08-24 10:37:13.000 MDT" });
+  assert.equal(time(records[0]._time), "2016-08-24T16:37:13.000Z");
+  assert.equal(run('toEvents(input,"_time","a")[1].text', records), "web1 · POST /x");
+});
