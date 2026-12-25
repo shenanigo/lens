@@ -1,0 +1,581 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SyntaxLens</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/ibm-plex/6.4.0/css/ibm-plex.min.css">
+<script src="highlight.min.js"></script>
+
+<style>
+  :root{
+    --bg:#0a0c0e;
+    --panel:#0f1215;
+    --raised:#13171b;
+    --hair:#1e2429;
+    --hair-2:#2a323a;
+    --ink:#c9d1d6;
+    --dim:#5d6a73;
+    --dimmer:#3d474e;
+    --sig:#a78bfa;          /* signal violet — the one loud colour */
+    --sig-deep:#241d47;
+    --alert:#e07a5f;
+    --mono:'IBM Plex Mono','SF Mono',Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--mono);font-size:13px;line-height:1.5;
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh;display:flex;flex-direction:column;
+  }
+  .wrap{max-width:1280px;margin:0 auto;padding:0 20px 20px;width:100%;flex:1;display:flex;flex-direction:column}
+
+  /* ---------- status bar ---------- */
+  .status{
+    display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+    border-bottom:1px solid var(--hair);
+    padding:14px 0;margin-bottom:22px;
+  }
+  .mark{font-size:14px;font-weight:600;letter-spacing:.22em;text-transform:uppercase}
+  .mark b{color:var(--sig);font-weight:600}
+  .rule{flex:1;height:1px;background:var(--hair);min-width:20px}
+  .readout{display:flex;gap:6px;align-items:center;font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
+  .dot{width:5px;height:5px;border-radius:50%;background:var(--sig);box-shadow:0 0 8px var(--sig);animation:pulse 2.4s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  @media(prefers-reduced-motion:reduce){.dot{animation:none}}
+  .sub{font-size:11px;color:var(--dim);margin:-10px 0 22px}
+  .sub em{color:var(--ink);font-style:normal}
+
+  /* ---------- control decks ---------- */
+  .deck{border:1px solid var(--hair);background:var(--panel);margin-bottom:10px}
+  .deck-hd{
+    display:flex;align-items:center;gap:8px;
+    padding:6px 12px;border-bottom:1px solid var(--hair);
+    font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:var(--dimmer);
+  }
+  .deck-hd .glyph{color:var(--sig)}
+  .deck-bd{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;padding:12px}
+  .sep{width:1px;align-self:stretch;background:var(--hair);margin:0 4px}
+
+  label{display:flex;flex-direction:column;gap:5px;font-size:9px;color:var(--dimmer);letter-spacing:.14em;text-transform:uppercase}
+  select,input[type=text],input[type=number]{
+    font-family:var(--mono);font-size:12px;color:var(--ink);
+    background:var(--bg);border:1px solid var(--hair-2);border-radius:0;
+    padding:6px 8px;
+  }
+  select{min-width:118px}
+  select:hover,input:hover{border-color:var(--dim)}
+  select:focus,input:focus,textarea:focus,button:focus-visible{outline:1px solid var(--sig);outline-offset:1px}
+  .check{flex-direction:row;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:12px;color:var(--ink);cursor:pointer;height:31px}
+  .check input{accent-color:var(--sig)}
+  .check.off{color:var(--dimmer)}
+
+  /* ---------- panels ---------- */
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .pane{border:1px solid var(--hair);background:var(--panel);display:flex;flex-direction:column;position:relative}
+  .pane::before,.pane::after{
+    content:'';position:absolute;width:6px;height:6px;border:1px solid var(--hair-2);
+  }
+  .pane::before{top:-1px;left:-1px;border-right:0;border-bottom:0;border-color:var(--sig)}
+  .pane::after{bottom:-1px;right:-1px;border-left:0;border-top:0;border-color:var(--sig)}
+  .pane h2{
+    margin:0;padding:8px 12px;font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+    color:var(--dimmer);font-weight:500;border-bottom:1px solid var(--hair);
+    display:flex;justify-content:space-between;gap:10px;
+  }
+  .pane h2 .val{color:var(--dim);letter-spacing:.08em}
+  .pane h2 .note{color:var(--alert);text-transform:none;letter-spacing:0;font-size:11px}
+  textarea{
+    width:100%;min-height:380px;resize:vertical;border:0;background:transparent;
+    color:var(--ink);font-family:var(--mono);font-size:12.5px;line-height:1.55;padding:12px;tab-size:4;
+  }
+  #stage{padding:12px;overflow:auto;min-height:380px}
+
+  /* ---------- actions ---------- */
+  .actions{display:flex;gap:8px;margin-top:12px;align-items:center;flex-wrap:wrap}
+  button{
+    font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;
+    cursor:pointer;border-radius:0;padding:10px 15px;
+    border:1px solid var(--hair-2);background:var(--raised);color:var(--ink);
+    transition:border-color .12s,background .12s,color .12s;
+  }
+  button:hover{border-color:var(--dim)}
+  button.small{padding:6px 10px;font-size:10px}
+  button.primary{background:var(--sig-deep);border-color:var(--sig);color:var(--sig)}
+  button.primary:hover{background:#332a63}
+  button.done{background:var(--sig);color:var(--bg);border-color:var(--sig)}
+  .hint{color:var(--dim);font-size:11px;flex:1;min-width:220px;text-transform:none;letter-spacing:0}
+
+  /* ---------- attribution + footer ---------- */
+  .attribution{
+    margin-top:auto;padding-top:26px;
+    font-size:10.5px;line-height:1.5;color:var(--dimmer);max-width:820px;
+  }
+  .attribution a{color:var(--dim);text-decoration:none;border-bottom:1px solid var(--hair-2)}
+  .attribution a:hover{color:var(--sig);border-color:var(--sig)}
+  footer{
+    padding:14px 20px;border-top:1px solid var(--hair);
+    color:var(--dim);font-size:11px;
+    display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;
+  }
+  footer .priv{color:var(--dim)}
+  footer .handle{color:var(--dim);text-decoration:none;white-space:nowrap}
+  footer .handle:hover{color:var(--sig)}
+  @media(max-width:640px){footer{flex-direction:column;align-items:flex-start;gap:4px}}
+</style>
+<style>.lensbar{display:flex;flex-wrap:wrap;gap:4px 6px;padding:6px 12px;background:#0a0a0a;border-bottom:1px solid #242424;font:12px/1.6 "IBM Plex Mono",ui-monospace,monospace;flex:none}.lensbar a{color:#8a8a8a;text-decoration:none;padding:2px 8px;border:1px solid transparent}.lensbar a:hover{color:#e8e8e8}.lensbar a[aria-current]{color:var(--a);border-color:var(--a)}@media print{.lensbar{display:none}}</style>
+<div class="lensbar"><a href="../index.html">Lens</a><a href="../log/index.html" style="--a:#60a5fa">LogLens</a><a href="../ioc/index.html" style="--a:#2dd4bf">IOCLens</a><a href="../syntax/index.html" style="--a:#a78bfa" aria-current="page">SyntaxLens</a><a href="https://threatlens-pied.vercel.app/" style="--a:#FFD000">ThreatLens &#8599;</a></div>
+
+<div class="wrap">
+  <div class="status">
+    <span class="mark">Syntax<b>Lens</b></span>
+    <span class="rule"></span>
+    <span class="readout"><span class="dot"></span><span id="stat">Ready</span></span>
+  </div>
+  <p class="sub">Syntax highlighting that survives the paste. <em>Code in, formatted code out</em> — into Word, into a report, into a slide.</p>
+
+  <div class="deck">
+    <div class="deck-hd"><span class="glyph">&#9672;</span> Render</div>
+    <div class="deck-bd">
+      <label>Language<select id="lang"></select></label>
+      <label>Theme
+        <select id="theme">
+          <option value="paper">Paper (light)</option>
+          <option value="slate">Slate (dark)</option>
+          <option value="print">Print (grayscale)</option>
+        </select>
+      </label>
+      <label>Size (pt)<input type="number" id="size" value="9" min="6" max="16" step="0.5" style="width:70px"></label>
+      <label>Highlight lines<input type="text" id="hlines" placeholder="3-5, 9" style="width:100px"></label>
+      <label class="check"><input type="checkbox" id="nums"> Line numbers</label>
+      <label class="check"><input type="checkbox" id="box" checked> Framed box</label>
+      <div class="sep"></div>
+      <button class="small" id="dedent" title="Strip trailing whitespace, blank edges, and common indentation">Trim &amp; dedent</button>
+    </div>
+  </div>
+
+  <div class="deck">
+    <div class="deck-hd"><span class="glyph">&#9672;</span> Sanitise &amp; caption</div>
+    <div class="deck-bd">
+      <label>Mode
+        <select id="redactMode">
+          <option value="off">Off</option>
+          <option value="defang">Defang &mdash; hxxp, 1[.]2</option>
+          <option value="mask">Mask &mdash; [IP], [DOMAIN]</option>
+        </select>
+      </label>
+      <label class="check off"><input type="checkbox" class="rx" value="ip" checked disabled> IPs</label>
+      <label class="check off"><input type="checkbox" class="rx" value="domain" checked disabled> Domains</label>
+      <label class="check off"><input type="checkbox" class="rx" value="email" checked disabled> Emails</label>
+      <label class="check off"><input type="checkbox" class="rx" value="hash" disabled> Hashes</label>
+      <label class="check off"><input type="checkbox" class="rx" value="guid" disabled> GUIDs</label>
+      <div class="sep"></div>
+      <label>Listing no.<input type="number" id="capNum" value="1" min="1" style="width:60px"></label>
+      <label style="flex:1;min-width:200px">Caption<input type="text" id="capText" placeholder="KQL detection for bulk downloads" style="width:100%"></label>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="pane">
+      <h2><span>Source</span><span class="val" id="srcMeta"></span></h2>
+      <textarea id="src" spellcheck="false" placeholder="Paste code here…"></textarea>
+    </div>
+    <div class="pane">
+      <h2><span>Output</span><span class="val" id="meta"></span></h2>
+      <div id="stage"></div>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button class="primary" id="copyRich">Copy for Word</button>
+    <button id="copyPng">Copy PNG</button>
+    <button id="savePng">Save PNG</button>
+    <button id="saveSvg">Save SVG</button>
+    <button id="copyHtml">Copy HTML</button>
+    <span class="hint" id="hint">Paste into Word with Ctrl+V — it keeps the formatting.</span>
+  </div>
+
+  <p class="attribution">
+    Built on the idea of
+    <a href="https://syntax-highlighter.k26.ch/" target="_blank" rel="noopener">Syntax Highlighter for Word</a>
+    by Nicolas Caluori (k26.ch) — rebuilt from scratch, with sanitising, line highlighting, captions and image export for security reporting.
+  </p>
+</div>
+
+<footer>
+  <span>&copy; 2026 Shenanigo</span>
+  <span class="priv">SyntaxLens &middot; runs entirely in your browser &middot; nothing is uploaded</span>
+  <a class="handle" href="https://shenanigo.github.io/">&gt;_ shenanigo</a>
+</footer>
+
+<script>
+/* ============ themes ============ */
+const THEMES = {
+  paper:{ bg:'#f6f7f9', border:'#d8dee4', fg:'#1f2328', gutter:'#8c959f', mark:'#fff3c4', cap:'#57606a',
+    t:{ keyword:{c:'#cf222e'},'meta keyword':{c:'#cf222e'},built_in:{c:'#8250df'},type:{c:'#953800'},
+        literal:{c:'#0550ae'},number:{c:'#0550ae'},operator:{c:'#0550ae'},punctuation:{c:'#1f2328'},
+        property:{c:'#0550ae'},regexp:{c:'#0a3069'},string:{c:'#0a3069'},char:{c:'#0a3069'},
+        subst:{c:'#1f2328'},symbol:{c:'#0550ae'},variable:{c:'#953800'},'variable.language':{c:'#cf222e'},
+        title:{c:'#8250df'},'title.class':{c:'#953800'},'title.function':{c:'#8250df'},params:{c:'#1f2328'},
+        comment:{c:'#6e7781',i:1},doctag:{c:'#6e7781',i:1},meta:{c:'#0550ae'},section:{c:'#0550ae',b:1},
+        tag:{c:'#116329'},name:{c:'#116329'},attr:{c:'#0550ae'},attribute:{c:'#0a3069'},
+        'selector-tag':{c:'#116329'},'selector-id':{c:'#0550ae'},'selector-class':{c:'#953800'},
+        'selector-attr':{c:'#0550ae'},'selector-pseudo':{c:'#8250df'},'template-variable':{c:'#953800'},
+        addition:{c:'#116329'},deletion:{c:'#cf222e'},quote:{c:'#6e7781',i:1},strong:{b:1},emphasis:{i:1},
+        link:{c:'#0a3069'},bullet:{c:'#953800'},code:{c:'#0a3069'} } },
+
+  slate:{ bg:'#16181d', border:'#2b303a', fg:'#d6d9de', gutter:'#5c6470', mark:'#243040', cap:'#8b949e',
+    t:{ keyword:{c:'#ff7b72'},'meta keyword':{c:'#ff7b72'},built_in:{c:'#d2a8ff'},type:{c:'#ffa657'},
+        literal:{c:'#79c0ff'},number:{c:'#79c0ff'},operator:{c:'#79c0ff'},punctuation:{c:'#d6d9de'},
+        property:{c:'#79c0ff'},regexp:{c:'#a5d6ff'},string:{c:'#a5d6ff'},char:{c:'#a5d6ff'},
+        subst:{c:'#d6d9de'},symbol:{c:'#79c0ff'},variable:{c:'#ffa657'},'variable.language':{c:'#ff7b72'},
+        title:{c:'#d2a8ff'},'title.class':{c:'#ffa657'},'title.function':{c:'#d2a8ff'},params:{c:'#d6d9de'},
+        comment:{c:'#8b949e',i:1},doctag:{c:'#8b949e',i:1},meta:{c:'#79c0ff'},section:{c:'#79c0ff',b:1},
+        tag:{c:'#7ee787'},name:{c:'#7ee787'},attr:{c:'#79c0ff'},attribute:{c:'#a5d6ff'},
+        'selector-tag':{c:'#7ee787'},'selector-id':{c:'#79c0ff'},'selector-class':{c:'#ffa657'},
+        'selector-attr':{c:'#79c0ff'},'selector-pseudo':{c:'#d2a8ff'},'template-variable':{c:'#ffa657'},
+        addition:{c:'#7ee787'},deletion:{c:'#ff7b72'},quote:{c:'#8b949e',i:1},strong:{b:1},emphasis:{i:1},
+        link:{c:'#a5d6ff'},bullet:{c:'#ffa657'},code:{c:'#a5d6ff'} } },
+
+  print:{ bg:'#ffffff', border:'#999999', fg:'#000000', gutter:'#999999', mark:'#e6e6e6', cap:'#555555',
+    t:{ keyword:{c:'#000',b:1},'meta keyword':{c:'#000',b:1},built_in:{c:'#333',b:1},type:{c:'#333',b:1},
+        literal:{c:'#333'},number:{c:'#333'},operator:{c:'#000'},punctuation:{c:'#000'},property:{c:'#333'},
+        regexp:{c:'#555'},string:{c:'#555'},char:{c:'#555'},subst:{c:'#000'},symbol:{c:'#333'},
+        variable:{c:'#333'},'variable.language':{c:'#000',b:1},title:{c:'#000',b:1},'title.class':{c:'#000',b:1},
+        'title.function':{c:'#000',b:1},params:{c:'#000'},comment:{c:'#8a8a8a',i:1},doctag:{c:'#8a8a8a',i:1},
+        meta:{c:'#555'},section:{c:'#000',b:1},tag:{c:'#333'},name:{c:'#333'},attr:{c:'#555'},attribute:{c:'#555'},
+        'selector-tag':{c:'#333'},'selector-id':{c:'#333'},'selector-class':{c:'#333'},'selector-attr':{c:'#555'},
+        'selector-pseudo':{c:'#555'},'template-variable':{c:'#333'},addition:{c:'#000'},deletion:{c:'#8a8a8a'},
+        quote:{c:'#8a8a8a',i:1},strong:{b:1},emphasis:{i:1},link:{c:'#555'},bullet:{c:'#333'},code:{c:'#555'} } }
+};
+
+/* ============ KQL grammar (highlight.js ships none) ============ */
+hljs.registerLanguage('kql', hl => ({
+  name:'Kusto (KQL)',
+  keywords:{
+    keyword:'let where project project-away project-rename project-keep extend summarize by join kind on union render sort order asc desc take limit top distinct mv-expand mv-apply parse parse-where evaluate datatable range make-series invoke as consume search find lookup serialize partition externaldata print facet fork scan reduce sample getschema materialize toscalar and or not in has_any has_all between',
+    built_in:'ago now startofday endofday startofweek startofmonth bin bin_auto floor todynamic tostring toint tolong todatetime todouble toreal tobool toguid strcat strcat_delim strlen substring split trim trim_start trim_end extract extract_all parse_json parse_url parse_urlquery array_length array_index_of set_has_element bag_keys isnotempty isempty isnull isnotnull has hasprefix hassuffix contains contains_cs startswith endswith matches count countif dcount dcountif sum sumif avg avgif min max make_list make_set make_bag arg_max arg_min percentile row_number prev next iff iif case coalesce datetime_diff datetime_add format_datetime format_timespan tolower toupper replace_string replace_regex indexof hash_sha256 base64_decode_tostring geo_info_from_ip_address ipv4_is_in_range ipv4_is_private',
+    literal:'true false null dynamic real long int string datetime timespan bool guid decimal'
+  },
+  contains:[
+    hl.COMMENT('//','$'),
+    {className:'string',begin:'@"',end:'"'},
+    hl.QUOTE_STRING_MODE, hl.APOS_STRING_MODE, hl.C_NUMBER_MODE,
+    {className:'operator',begin:/\|/},
+    {className:'meta',begin:/\b\d+(d|h|m|s|ms)\b/},
+    {className:'title',begin:/^\s*[A-Z][A-Za-z0-9_]*(?=\s*$|\s*\n\s*\|)/}
+  ]
+}));
+
+/* ============ elements ============ */
+const $ = id => document.getElementById(id);
+const src=$('src'), langSel=$('lang'), themeSel=$('theme'), sizeIn=$('size'), hlIn=$('hlines'),
+      numsIn=$('nums'), boxIn=$('box'), stage=$('stage'), meta=$('meta'), srcMeta=$('srcMeta'),
+      hint=$('hint'), stat=$('stat'), redactMode=$('redactMode'), capNum=$('capNum'), capText=$('capText');
+const rxBoxes = [...document.querySelectorAll('.rx')];
+
+langSel.innerHTML = '<option value="auto">Auto-detect</option>' +
+  hljs.listLanguages().sort().map(l => `<option value="${l}">${l==='kql'?'kql (Kusto)':l}</option>`).join('');
+
+src.value = `// Bulk file download — Defender XDR
+let threshold = 30;
+CloudAppEvents
+| where Timestamp > ago(1h)
+| where ActionType == "FileDownloaded"
+| where IPAddress != "185.232.14.9"
+| summarize Downloads = count() by AccountObjectId, bin(Timestamp, 5m)
+| where Downloads >= threshold
+| project Timestamp, AccountObjectId, Downloads`;
+langSel.value = 'kql';
+
+/* ============ trim & dedent ============ */
+function dedent(text){
+  let lines = text.replace(/\t/g,'    ').split('\n').map(l => l.replace(/\s+$/,''));
+  while(lines.length && !lines[0].trim()) lines.shift();
+  while(lines.length && !lines[lines.length-1].trim()) lines.pop();
+  const indents = lines.filter(l => l.trim()).map(l => l.match(/^ */)[0].length);
+  const cut = indents.length ? Math.min(...indents) : 0;
+  return lines.map(l => l.slice(cut)).join('\n');
+}
+$('dedent').addEventListener('click', e => {
+  const before = src.value;
+  src.value = dedent(before);
+  render();
+  flash(e.target, before === src.value ? 'Already clean' : 'Trimmed');
+});
+
+/* ============ sanitising ============ */
+const TLD = '(?:com|net|org|ch|de|at|fr|it|io|ru|cn|uk|eu|info|xyz|top|online|site|app|dev|co|biz|cc|tk|ml|ga|pw|club|shop|live|icu|su|link|zip|mov)';
+const RULES = {
+  email : { re: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
+            mask: () => '[EMAIL]',
+            defang: m => m.replace('@','[at]').replace(/\./g,'[.]') },
+  ip    : { re: /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g,
+            mask: m => m.split('.')[0] + '.x.x.x',
+            defang: m => m.replace(/\./g,'[.]') },
+  domain: { re: new RegExp('\\b(?:https?:\\/\\/)?(?:[a-zA-Z0-9-]+\\.)+' + TLD + '(?:\\/[^\\s"\'<>]*)?','g'),
+            mask: () => '[DOMAIN]',
+            defang: m => m.replace(/^http/i,'hxxp').replace(/\./g,'[.]') },
+  hash  : { re: /\b[a-fA-F0-9]{64}\b|\b[a-fA-F0-9]{40}\b|\b[a-fA-F0-9]{32}\b/g,
+            mask: m => m.slice(0,12) + '…[' + m.length*4 + '-bit]',
+            defang: m => m.slice(0,12) + '…' },
+  guid  : { re: /\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b/g,
+            mask: () => '[GUID]',
+            defang: () => '[GUID]' }
+};
+const ORDER = ['email','ip','domain','hash','guid'];   // email before domain, ip before domain
+
+function sanitise(text){
+  const mode = redactMode.value;
+  if(mode === 'off') return {text, hits:0};
+  const on = rxBoxes.filter(b => b.checked).map(b => b.value);
+  const vault = [];
+  let out = text, hits = 0;
+  for(const key of ORDER){
+    if(!on.includes(key)) continue;
+    out = out.replace(RULES[key].re, m => {
+      hits++;
+      vault.push(RULES[key][mode](m));
+      return `\u0000${vault.length-1}\u0000`;      // park it so later rules can't re-match
+    });
+  }
+  out = out.replace(/\u0000(\d+)\u0000/g, (_, i) => vault[+i]);
+  return {text: out, hits};
+}
+
+/* ============ line ranges ("3-5, 9") ============ */
+function parseRanges(spec){
+  const set = new Set();
+  spec.split(/[,\s]+/).filter(Boolean).forEach(part => {
+    const m = part.match(/^(\d+)(?:-(\d+))?$/);
+    if(!m) return;
+    const a = +m[1], b = m[2] ? +m[2] : a;
+    for(let i = Math.min(a,b); i <= Math.max(a,b); i++) set.add(i);
+  });
+  return set;
+}
+
+/* ============ hljs classes -> inline styles, split per line ============ */
+function styleOf(el, theme){
+  const cls = [...el.classList];
+  const base = cls.find(c => c.startsWith('hljs-'));
+  if(!base) return '';
+  const name = base.slice(5);
+  const sub  = cls.find(c => !c.startsWith('hljs-'));
+  const tok  = theme.t[sub ? `${name}.${sub.replace(/_$/,'')}` : name] || theme.t[name];
+  if(!tok) return '';
+  return (tok.c ? `color:${tok.c};` : '') + (tok.b ? 'font-weight:bold;' : '') + (tok.i ? 'font-style:italic;' : '');
+}
+const esc = s => s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+// Walk the highlighted DOM and emit one HTML string per source line, so tokens
+// that span newlines (block comments, multi-line strings) don't tear.
+function toLines(html, theme){
+  const holder = document.createElement('div');
+  holder.innerHTML = html;
+  const lines = [''];
+  (function walk(node, stack){
+    node.childNodes.forEach(child => {
+      if(child.nodeType === 3){
+        child.data.split('\n').forEach((part, i) => {
+          if(i > 0) lines.push('');
+          if(!part) return;
+          const style = stack.join('');
+          lines[lines.length-1] += style ? `<span style="${style}">${esc(part)}</span>` : esc(part);
+        });
+      } else if(child.nodeType === 1){
+        walk(child, stack.concat(styleOf(child, theme)));
+      }
+    });
+  })(holder, []);
+  return lines;
+}
+
+/* ============ build the Word-ready HTML ============ */
+function build(){
+  const theme = THEMES[themeSel.value];
+  const pt    = parseFloat(sizeIn.value) || 9;
+  const {text: code, hits} = sanitise(src.value.replace(/\t/g,'    '));
+
+  srcMeta.textContent = `${src.value.split('\n').length} lines`;
+
+  if(!code.trim()){
+    meta.textContent = '';
+    stat.textContent = 'Empty';
+    return {html:'', plain:'', theme};
+  }
+
+  let res, lang;
+  if(langSel.value === 'auto'){
+    res = hljs.highlightAuto(code); lang = res.language || 'plaintext';
+  } else {
+    res = hljs.highlight(code, {language: langSel.value, ignoreIllegals:true}); lang = langSel.value;
+  }
+
+  const bits = [];
+  if(langSel.value === 'auto') bits.push(`detected: ${lang}`);
+  if(hits) bits.push(`<span class="note">${hits} sanitised</span>`);
+  meta.innerHTML = bits.join(' · ');
+  stat.textContent = `${lang} · ${theme === THEMES.paper ? 'paper' : theme === THEMES.slate ? 'slate' : 'print'}`;
+
+  const lines   = toLines(res.value, theme);
+  const marks   = parseRanges(hlIn.value);
+  const gutterW = String(lines.length).length;
+  const font    = `font-family:'Consolas','Courier New',monospace;font-size:${pt}pt;line-height:1.35;`;
+  const pre     = s => `<pre style="margin:0;padding:0;${font}color:${theme.fg};white-space:pre-wrap;">${s || '&#160;'}</pre>`;
+
+  let body;
+  if(numsIn.checked || marks.size){
+    // One table row per line: the only layout Word renders with reliable
+    // full-width line shading and a stable gutter.
+    const rows = lines.map((l, i) => {
+      const n  = i + 1;
+      const bg = marks.has(n) ? `background-color:${theme.mark};` : '';
+      const num = numsIn.checked
+        ? `<td style="${bg}padding:0 10px 0 0;vertical-align:top;white-space:nowrap;">` +
+          `<pre style="margin:0;padding:0;${font}color:${theme.gutter};">${String(n).padStart(gutterW,'\u00a0')}</pre></td>`
+        : '';
+      return `<tr>${num}<td style="${bg}padding:0;width:100%;">${pre(l)}</td></tr>`;
+    }).join('');
+    body = `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;">${rows}</table>`;
+  } else {
+    body = pre(lines.join('\n'));
+  }
+
+  let html = boxIn.checked
+    ? `<table cellspacing="0" cellpadding="0" style="border-collapse:collapse;width:100%;"><tr>` +
+      `<td style="background-color:${theme.bg};border:1px solid ${theme.border};padding:8px 10px;">${body}</td>` +
+      `</tr></table>`
+    : body;
+
+  const cap = capText.value.trim();
+  if(cap){
+    html += `<p style="margin:4px 0 0 0;font-family:'Segoe UI',Calibri,sans-serif;font-size:${Math.max(7, pt-1)}pt;` +
+            `color:${theme.cap};font-style:italic;">Listing ${capNum.value}: ${esc(cap)}</p>`;
+  }
+  return {html, plain: code, theme};
+}
+
+/* ============ render ============ */
+function render(){
+  const {html, theme} = build();
+  stage.style.background = boxIn.checked ? 'transparent' : theme.bg;
+  stage.innerHTML = html;
+}
+[src,langSel,themeSel,sizeIn,hlIn,numsIn,boxIn,redactMode,capNum,capText,...rxBoxes].forEach(el => {
+  el.addEventListener('input', render);
+  el.addEventListener('change', render);
+});
+redactMode.addEventListener('change', () => {
+  const off = redactMode.value === 'off';
+  rxBoxes.forEach(b => { b.disabled = off; b.closest('.check').classList.toggle('off', off); });
+});
+render();
+
+/* ============ clipboard + export ============ */
+function flash(btn, msg){
+  const old = btn.dataset.label || btn.textContent;
+  btn.dataset.label = old;
+  btn.textContent = msg;
+  btn.classList.add('done');
+  setTimeout(() => { btn.textContent = old; btn.classList.remove('done'); }, 1400);
+}
+function legacyCopy(html){
+  const h = document.createElement('div');
+  h.contentEditable = 'true';
+  h.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+  h.innerHTML = html;
+  document.body.appendChild(h);
+  const r = document.createRange(); r.selectNodeContents(h);
+  const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+  const ok = document.execCommand('copy');
+  s.removeAllRanges(); h.remove();
+  return ok;
+}
+function empty(){
+  if(src.value.trim()) return false;
+  hint.textContent = 'Nothing to copy — the editor is empty.';
+  return true;
+}
+
+$('copyRich').addEventListener('click', async e => {
+  if(empty()) return;
+  const {html, plain} = build();
+  try{
+    await navigator.clipboard.write([new ClipboardItem({
+      'text/html':  new Blob([html],  {type:'text/html'}),
+      'text/plain': new Blob([plain], {type:'text/plain'})
+    })]);
+    flash(e.target,'Copied');
+    hint.textContent = 'Paste into Word with Ctrl+V — it keeps the formatting.';
+  }catch(err){
+    if(legacyCopy(html)) flash(e.target,'Copied');
+    else hint.textContent = 'The browser blocked the clipboard. Select the output and copy it by hand.';
+  }
+});
+$('copyHtml').addEventListener('click', async e => {
+  if(empty()) return;
+  try{ await navigator.clipboard.writeText(build().html); flash(e.target,'Copied'); }
+  catch(err){ hint.textContent = 'The browser blocked the clipboard.'; }
+});
+
+/* --- image export: HTML wrapped in an SVG <foreignObject>, no libraries --- */
+function toSvg(){
+  const {html, theme} = build();
+  const box = document.createElement('div');
+  box.style.cssText = `position:fixed;left:-99999px;top:0;width:900px;padding:16px;background:${theme.bg};`;
+  box.innerHTML = html;
+  document.body.appendChild(box);
+  const w = 900, h = Math.ceil(box.scrollHeight) + 4;
+  const inner = box.innerHTML
+    .replace(/&nbsp;/g,'&#160;')
+    .replace(/<(br|img|hr)([^>]*?)\/?>/g,'<$1$2/>');
+  box.remove();
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
+    `<rect width="100%" height="100%" fill="${theme.bg}"/>` +
+    `<foreignObject x="16" y="16" width="${w-32}" height="${h-32}">` +
+    `<div xmlns="http://www.w3.org/1999/xhtml">${inner}</div>` +
+    `</foreignObject></svg>`;
+  return {svg, w, h};
+}
+function svgToPng(scale = 2){
+  return new Promise((res, rej) => {
+    const {svg, w, h} = toSvg();
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = w * scale; c.height = h * scale;
+      const ctx = c.getContext('2d');
+      ctx.scale(scale, scale);
+      ctx.drawImage(img, 0, 0);
+      c.toBlob(b => b ? res(b) : rej(new Error('render failed')), 'image/png');
+    };
+    img.onerror = () => rej(new Error('render failed'));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+  });
+}
+function download(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+$('savePng').addEventListener('click', async e => {
+  if(empty()) return;
+  try{ download(await svgToPng(), 'code.png'); flash(e.target,'Saved'); }
+  catch(err){ hint.textContent = 'PNG export failed in this browser — the SVG export still works.'; }
+});
+$('copyPng').addEventListener('click', async e => {
+  if(empty()) return;
+  try{
+    await navigator.clipboard.write([new ClipboardItem({'image/png': await svgToPng()})]);
+    flash(e.target,'Copied');
+    hint.textContent = 'Pasted as a picture — good for slides, not editable afterwards.';
+  }catch(err){ hint.textContent = 'The browser blocked the image clipboard. Use Save PNG instead.'; }
+});
+$('saveSvg').addEventListener('click', e => {
+  if(empty()) return;
+  download(new Blob([toSvg().svg], {type:'image/svg+xml'}), 'code.svg');
+  flash(e.target,'Saved');
+});
+</script>
