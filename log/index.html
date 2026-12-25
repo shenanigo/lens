@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LogLens</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0a0a0a;--panel:#111;--line:#242424;--fg:#e8e8e8;--dim:#7a7a7a;--accent:#60a5fa;--bad:#ff5c5c;--ok:#4ade80}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.5 'IBM Plex Mono',ui-monospace,monospace}
+.wrap{max-width:1280px;margin:0 auto;padding:20px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:14px;border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:14px}
+h1{font-size:16px;margin:0;letter-spacing:.06em}h1 span{color:var(--accent)}
+.dim,.tag{color:var(--dim);font-size:11px}#meta{margin-left:auto}
+.pane{background:var(--panel);border:1px solid var(--line);margin-bottom:14px;min-width:0}
+.pane h2{margin:0;padding:8px 12px;border-bottom:1px solid var(--line);font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+#drop{padding:12px}#drop.over{border-color:var(--accent)}
+textarea{width:100%;height:110px;background:#000;color:var(--fg);border:1px solid var(--line);font:inherit;font-size:12px;padding:10px;resize:vertical}
+input,select,button{background:#000;color:var(--fg);border:1px solid var(--line);font:inherit;font-size:12px;padding:5px 10px}
+button{cursor:pointer}button:hover{border-color:var(--accent);color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#000;font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.tops{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+.item{display:flex;gap:10px;align-items:baseline;padding:3px 12px;cursor:pointer;width:100%;border:0;background:none;text-align:left}
+.item:hover,.item.on{background:#1a1a1a}
+.item .v{flex:1;min-width:0;word-break:break-all}.item .n{color:var(--dim);white-space:nowrap}
+.sev{font-size:10px;width:38px;flex:none}.high{color:var(--bad)}.med{color:var(--accent)}.low{color:var(--dim)}
+#time{display:flex;align-items:flex-end;gap:1px;height:90px;padding:10px 12px 0}
+#time button{flex:1;min-width:0;height:100%;padding:0;border:0;background:none;display:flex;flex-direction:column;justify-content:flex-end}
+#time i{display:block;background:#444}#time b{display:block;background:var(--bad)}
+#time button:hover i,#time button.on i{background:var(--accent)}
+#range{display:flex;justify-content:space-between;padding:4px 12px 8px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{text-align:left;padding:3px 10px;border-bottom:1px solid #1b1b1b;vertical-align:top}
+th{color:var(--dim);font-weight:500;font-size:11px}
+tr.row{cursor:pointer}tr.row:hover{background:#171717}
+td.url{word-break:break-all;min-width:280px}
+tr.raw td{background:#000;word-break:break-all;color:var(--dim)}
+[hidden]{display:none!important}
+footer{border-top:1px solid var(--line);padding-top:12px;color:var(--dim);font-size:11px}footer a{color:var(--dim)}
+</style>
+<style>.lensbar{display:flex;flex-wrap:wrap;gap:4px 6px;padding:6px 12px;background:#0a0a0a;border-bottom:1px solid #242424;font:12px/1.6 "IBM Plex Mono",ui-monospace,monospace;flex:none}.lensbar a{color:#8a8a8a;text-decoration:none;padding:2px 8px;border:1px solid transparent}.lensbar a:hover{color:#e8e8e8}.lensbar a[aria-current]{color:var(--a);border-color:var(--a)}@media print{.lensbar{display:none}}</style>
+</head>
+<body>
+<div class="lensbar"><a href="../index.html">Lens</a><a href="../log/index.html" style="--a:#60a5fa" aria-current="page">LogLens</a><a href="../ioc/index.html" style="--a:#2dd4bf">IOCLens</a><a href="../syntax/index.html" style="--a:#a78bfa">SyntaxLens</a><a href="https://threatlens-pied.vercel.app/" style="--a:#FFD000">ThreatLens &#8599;</a></div>
+<div class="wrap">
+<header><h1>LOG<span>LENS</span></h1><span class="tag">parse · flag · filter · pivot</span><span class="dim" id="meta"></span></header>
+
+<div class="pane" id="drop">
+  <textarea id="src" spellcheck="false" aria-label="Log lines" placeholder="Drop log files here, or paste IIS W3C / Apache / Nginx access log lines…"></textarea>
+  <div class="bar">
+    <button class="primary" id="go">Analyse</button>
+    <input type="file" id="file" multiple aria-label="Open log files">
+    <button id="sample">Load sample</button>
+    <button id="clear">Clear</button>
+    <span class="dim" id="status"></span>
+  </div>
+</div>
+
+<div id="results" hidden>
+  <div class="pane"><h2>Requests over time (UTC) — red = flagged</h2><div id="time"></div><div id="range" class="dim"></div></div>
+  <div class="pane"><h2>Findings</h2><div id="findings"></div></div>
+  <div class="tops">
+    <div class="pane"><h2>Top client IPs</h2><div id="tIp"></div></div>
+    <div class="pane"><h2>Top paths</h2><div id="tPath"></div></div>
+    <div class="pane"><h2>Top user agents</h2><div id="tUa"></div></div>
+    <div class="pane"><h2>Status codes</h2><div id="tStatus"></div></div>
+  </div>
+  <div class="pane">
+    <h2>Events — click a row for the raw line</h2>
+    <div class="bar" style="padding:0 12px 8px">
+      <input type="text" id="q" placeholder="Search raw lines" aria-label="Search raw lines">
+      <label class="dim"><input type="checkbox" id="only"> Flagged only</label>
+      <button id="reset">Reset filters</button>
+      <button id="copyIp">Copy public IPs for IOCLens</button>
+      <button id="csv">Export view as CSV</button>
+      <span class="dim" id="count"></span>
+    </div>
+    <div class="scroll"><table><thead><tr><th>Time (UTC)</th><th>Client</th><th>Method</th><th>URL</th><th>Status</th><th>Flags</th></tr></thead><tbody id="rows"></tbody></table></div>
+    <div class="bar" style="padding:0 12px 10px"><button id="more" hidden>Show more</button></div>
+  </div>
+</div>
+<footer>LogLens · runs entirely in your browser · nothing is uploaded · <a href="https://shenanigo.github.io/" rel="noreferrer">&gt;_ shenanigo</a></footer>
+</div>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+/* Log content is attacker-controlled: only textContent / createElement below, never innerHTML. */
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
+
+/* ---------- parsing ---------- */
+const MON={Jan:0,Feb:1,Mar:2,Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11};
+const Q='"((?:[^"\\\\]|\\\\.)*)"';
+const APACHE=new RegExp('^(?:\\S+:\\d+ )?(\\S+) \\S+ .*?\\[(\\d\\d)/(\\w{3})/(\\d{4}):(\\d\\d):(\\d\\d):(\\d\\d) ([+-])(\\d\\d)(\\d\\d)\\] '+Q+' (\\d{3}) (\\S+)(?: '+Q+' '+Q+')?');
+
+function parse(text){
+  const out=[];let fields=null,skipped=0;
+  for(const raw of text.split(/\r?\n/)){
+    if(!raw.trim())continue;
+    if(raw[0]==='#'){if(raw.startsWith('#Fields:'))fields=raw.slice(8).trim().split(/\s+/);continue}
+    const m=APACHE.exec(raw);
+    if(m){
+      const t=Date.UTC(+m[4],MON[m[3]],+m[2],+m[5],+m[6],+m[7])-(m[8]==='+'?1:-1)*(m[9]*60+ +m[10])*60000;
+      const req=m[11].split(' ');
+      const url=req.length<2?m[11]:req.slice(1,/^HTTP\//.test(req[req.length-1])?-1:undefined).join(' ');
+      const i=url.indexOf('?');
+      out.push({raw,t,ip:m[1],method:req.length>1?req[0]:'-',path:i<0?url:url.slice(0,i),query:i<0?'':url.slice(i+1),status:+m[12],ref:m[14]||'',ua:m[15]||''});
+      continue;
+    }
+    if(fields){
+      const p=raw.split(' ');
+      if(p.length===fields.length){
+        const f={};fields.forEach((k,i)=>f[k]=p[i]==='-'?'':p[i]);
+        out.push({raw,t:Date.parse(f.date+'T'+f.time+'Z'),ip:f['c-ip']||'',method:f['cs-method']||'-',path:f['cs-uri-stem']||'',query:f['cs-uri-query']||'',status:+f['sc-status']||0,ref:f['cs(Referer)']||'',ua:(f['cs(User-Agent)']||'').replace(/\+/g,' ')});
+        continue;
+      }
+    }
+    skipped++;
+  }
+  return {events:out,skipped};
+}
+
+/* ---------- detection rules ---------- */
+function decode(s){
+  for(let i=0;i<2;i++)s=s.replace(/%([0-9a-f]{2})/gi,(_,h)=>String.fromCharCode(parseInt(h,16)));
+  return s.replace(/\+/g,' ').toLowerCase();
+}
+const RULES=[
+  ['jndi','high','JNDI lookup string (Log4Shell)',e=>e.all.includes('${jndi:')||e.all.includes('${${')],
+  ['trav','high','Path traversal',e=>/\.\.[\/\\]|\/etc\/passwd|win\.ini|boot\.ini/.test(e.url)],
+  ['cmd','high','Command execution pattern',e=>/(cmd(\.exe)?[ =]\/c|powershell|[?&](cmd|exec|command)=|[;|&] *(whoami|id|uname|cat |wget |curl )|\/bin\/(ba)?sh)/.test(e.url)],
+  ['sqli','high','SQL injection pattern',e=>/(union[\s\/*]+(all[\s\/*]+)?select|' *or +'?1'? *= *'?1|information_schema|sleep\(\d|waitfor delay|xp_cmdshell)/.test(e.url)],
+  ['xss','med','Script injection pattern',e=>/<script|javascript:|onerror *=|onload *=/.test(e.url)],
+  ['probe','med','Sensitive file or admin probe',e=>/\/\.env|\/\.git\/|\/web\.config|\/wp-login\.php|\/phpmyadmin|\/actuator\/|\.(bak|sql|old)$/.test(e.path.toLowerCase())],
+  ['scan','med','Scanner user agent',e=>/sqlmap|nikto|nmap|nuclei|masscan|zgrab|gobuster|dirbuster|feroxbuster|wpscan|acunetix|nessus/i.test(e.ua)],
+  ['shell','high','Possible webshell: POST to script in a content folder',e=>e.method==='POST'&&e.status<400&&/\/(uploads?|images?|img|temp|tmp|files|assets|layouts|aspnet_client)\/.*\.(aspx?|ashx|asmx|php|jsp)$/i.test(e.path)],
+  ['meth','low','Unusual HTTP method',e=>/^(TRACE|TRACK|CONNECT|PUT|DELETE|DEBUG|PROPFIND)$/.test(e.method)],
+  ['long','low','Very long query string',e=>e.query.length>500],
+];
+const BURSTS=[
+  ['auth','med','Burst of 401/403 from one IP (10+ in 5 min)',e=>e.status===401||e.status===403,10],
+  ['404','med','Burst of 404 from one IP (30+ in 5 min)',e=>e.status===404,30],
+];
+function detect(events){
+  for(const e of events){
+    e.url=decode(e.path+(e.query?'?'+e.query:''));
+    e.all=e.url+' '+decode(e.ua+' '+e.ref);
+    e.flags=RULES.filter(r=>r[3](e)).map(r=>r[0]);
+  }
+  for(const [id,,,match,limit] of BURSTS){
+    const byIp=new Map();
+    for(const e of events)if(match(e)&&!Number.isNaN(e.t)){if(!byIp.has(e.ip))byIp.set(e.ip,[]);byIp.get(e.ip).push(e)}
+    for(const list of byIp.values()){
+      list.sort((a,b)=>a.t-b.t);
+      let start=0,done=0;
+      for(let end=0;end<list.length;end++){
+        while(list[end].t-list[start].t>300000)start++;
+        if(end-start+1>=limit){for(let i=Math.max(start,done);i<=end;i++)list[i].flags.push(id);done=end+1}
+      }
+    }
+  }
+}
+const ALL_RULES=[...RULES,...BURSTS];
+const RANK={high:0,med:1,low:2};
+
+/* ---------- views ---------- */
+let EVENTS=[],filters={},shown=200,view=[],BUCKET=null;
+const fmt=t=>Number.isNaN(t)?'-':new Date(t).toISOString().replace('T',' ').slice(0,19);
+const tally=(key)=>{const m=new Map();for(const e of EVENTS){const k=e[key];if(k!=='')m.set(k,(m.get(k)||0)+1)}return [...m].sort((a,b)=>b[1]-a[1])};
+
+function toggle(key,val){filters[key]===val?delete filters[key]:filters[key]=val;shown=200;render()}
+function item(key,val,label,count,sev){
+  const b=el('button',undefined,'item'+(filters[key]===val?' on':''));
+  if(sev)b.append(el('span',sev.toUpperCase(),'sev '+sev));
+  b.append(el('span',String(label),'v'),el('span',String(count),'n'));
+  b.onclick=()=>toggle(key,val);
+  return b;
+}
+
+function summary(){
+  for(const [box,key] of [['tIp','ip'],['tPath','path'],['tUa','ua'],['tStatus','status']])
+    $(box).replaceChildren(...tally(key).slice(0,10).map(([v,n])=>item(key,v,v,n)));
+  const found=ALL_RULES.map(([id,sev,name])=>{
+    const hits=EVENTS.filter(e=>e.flags.includes(id));
+    return {id,sev,name,n:hits.length,ips:new Set(hits.map(e=>e.ip)).size,ok:hits.filter(e=>e.status>=200&&e.status<300).length};
+  }).filter(f=>f.n).sort((a,b)=>RANK[a.sev]-RANK[b.sev]||b.n-a.n);
+  $('findings').replaceChildren(...found.length
+    ?found.map(f=>item('flag',f.id,f.name,`${f.n} hits · ${f.ips} IPs · ${f.ok}× 2xx`,f.sev))
+    :[el('div','No rule matched. That does not mean the log is clean.','item dim')]);
+}
+
+function timeline(){
+  const times=EVENTS.map(e=>e.t).filter(t=>!Number.isNaN(t));
+  $('time').replaceChildren();$('range').replaceChildren();BUCKET=null;
+  if(!times.length)return;
+  let lo=Infinity,hi=-Infinity;for(const t of times){if(t<lo)lo=t;if(t>hi)hi=t}
+  const N=80,w=Math.max(1,(hi-lo+1)/N),all=Array(N).fill(0),bad=Array(N).fill(0);
+  BUCKET={lo,w,N};
+  for(const e of EVENTS){const i=bucket(e);if(i<0)continue;all[i]++;if(e.flags.length)bad[i]++}
+  const max=Math.max(...all);
+  all.forEach((n,i)=>{
+    const b=el('button'),g=el('i'),r=el('b');
+    g.style.height=(n-bad[i])/max*100+'%';r.style.height=bad[i]/max*100+'%';
+    b.append(r,g);b.title=`${fmt(lo+i*w)} — ${n} requests, ${bad[i]} flagged`;
+    b.setAttribute('aria-label',b.title);b.dataset.i=i;
+    b.onclick=()=>toggle('bucket',i);
+    $('time').append(b);
+  });
+  $('range').append(el('span',fmt(lo)),el('span',fmt(hi)));
+}
+const bucket=e=>!BUCKET||Number.isNaN(e.t)?-1:Math.min(BUCKET.N-1,Math.floor((e.t-BUCKET.lo)/BUCKET.w));
+
+function row(e){
+  const tr=el('tr',undefined,'row');
+  const names=e.flags.map(f=>ALL_RULES.find(r=>r[0]===f));
+  const worst=names.map(r=>r[1]).sort((a,b)=>RANK[a]-RANK[b])[0]||'';
+  tr.append(el('td',fmt(e.t)),el('td',e.ip),el('td',e.method),el('td',e.path+(e.query?'?'+e.query:''),'url'),el('td',String(e.status)),el('td',e.flags.join(' '),worst));
+  tr.tabIndex=0;
+  const open=()=>{
+    if(tr.nextSibling&&tr.nextSibling.className==='raw'){tr.nextSibling.remove();return}
+    const x=el('tr',undefined,'raw'),td=el('td',e.raw);td.colSpan=6;
+    for(const r of names)td.append(el('div','▸ '+r[2],r[1]));
+    x.append(td);tr.after(x);
+  };
+  tr.onclick=open;tr.onkeydown=ev=>{if(ev.key==='Enter')open()};
+  return tr;
+}
+function table(){
+  const q=$('q').value.toLowerCase(),only=$('only').checked;
+  view=EVENTS.filter(e=>(!only||e.flags.length)&&(!q||e.raw.toLowerCase().includes(q))&&
+    Object.entries(filters).every(([k,v])=>k==='flag'?e.flags.includes(v):k==='bucket'?bucket(e)===v:e[k]===v));
+  $('rows').replaceChildren(...view.slice(0,shown).map(row));
+  $('more').hidden=view.length<=shown;
+  $('count').textContent=`${Math.min(shown,view.length)} of ${view.length} shown`;
+}
+function render(){
+  summary();table();
+  for(const b of $('time').children)b.classList.toggle('on',filters.bucket===+b.dataset.i);
+}
+
+/* ---------- actions ---------- */
+function analyse(text){
+  $('status').textContent='Parsing…';
+  setTimeout(()=>{
+    const {events,skipped}=parse(text);
+    detect(events);
+    EVENTS=events.sort((a,b)=>(a.t||0)-(b.t||0));
+    filters={};shown=200;$('q').value='';$('only').checked=false;
+    $('results').hidden=!events.length;
+    $('status').textContent=events.length?(skipped?`${skipped} lines not recognised`:''):'No supported log lines found. IIS logs need their #Fields header.';
+    $('meta').textContent=events.length?`${events.length} events · ${events.filter(e=>e.flags.length).length} flagged`:'';
+    if(events.length){timeline();render()}
+  },20);
+}
+const read=f=>f.name.endsWith('.gz')
+  ?new Response(f.stream().pipeThrough(new DecompressionStream('gzip'))).text()
+  :f.text();
+async function load(files){
+  if(!files.length)return;
+  $('status').textContent='Reading…';
+  $('src').value='';
+  try{analyse((await Promise.all([...files].map(read))).join('\n'))}
+  catch{$('status').textContent='Could not read the file.'}
+}
+const isPublic=ip=>!/^(10\.|127\.|0\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|::$|fe80:|f[cd])/i.test(ip);
+
+$('go').onclick=()=>{const v=$('src').value;if(v.trim())analyse(v)};
+$('file').onchange=e=>load(e.target.files);
+document.addEventListener('dragover',e=>{e.preventDefault();$('drop').classList.add('over')});
+document.addEventListener('dragleave',()=>$('drop').classList.remove('over'));
+document.addEventListener('drop',e=>{e.preventDefault();$('drop').classList.remove('over');load(e.dataTransfer.files)});
+$('clear').onclick=()=>{EVENTS=[];view=[];$('src').value='';$('file').value='';$('results').hidden=true;$('rows').replaceChildren();$('meta').textContent=$('status').textContent=''};
+$('q').oninput=()=>{shown=200;table()};
+$('only').onchange=()=>{shown=200;table()};
+$('reset').onclick=()=>{filters={};$('q').value='';$('only').checked=false;shown=200;render()};
+$('more').onclick=()=>{shown+=500;table()};
+$('copyIp').onclick=async()=>{
+  const ips=[...new Set(view.map(e=>e.ip).filter(isPublic))];
+  try{await navigator.clipboard.writeText(ips.join('\n'));$('count').textContent=`${ips.length} IPs copied`}
+  catch{$('count').textContent='Clipboard not available'}
+};
+$('csv').onclick=()=>{
+  /* prefix formula characters so a hostile log line cannot execute in Excel */
+  const cell=v=>{let s=String(v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  const lines=[['time_utc','client_ip','method','path','query','status','user_agent','flags'],
+    ...view.map(e=>[fmt(e.t),e.ip,e.method,e.path,e.query,e.status,e.ua,e.flags.join(' ')])].map(r=>r.map(cell).join(','));
+  const a=el('a');a.href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/csv'}));a.download='loglens.csv';a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$('sample').onclick=()=>{
+  const line=(ip,time,req,status,ua)=>`${ip} - - [22/Dec/2026:${time} +0100] "${req}" ${status} 512 "-" "${ua}"`;
+  const UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
+  const s=[];
+  for(let i=0;i<60;i++)s.push(line('192.0.2.'+(10+i%5),`08:${String(i).padStart(2,'0')}:11`,'GET /index.html HTTP/1.1',200,UA));
+  for(let i=0;i<40;i++)s.push(line('203.0.113.66',`08:20:${String(i).padStart(2,'0')}`,`GET /backup${i}.zip HTTP/1.1`,404,'gobuster/3.6'));
+  s.push(line('203.0.113.66','08:22:03','GET /.env HTTP/1.1',404,'gobuster/3.6'));
+  s.push(line('198.51.100.23','08:31:40','GET /view?file=%252e%252e%252f%252e%252e%252fetc%252fpasswd HTTP/1.1',200,UA));
+  s.push(line('198.51.100.23','08:33:02','POST /uploads/help.aspx?cmd=whoami HTTP/1.1',200,UA));
+  s.push(line('198.51.100.23','08:34:12','GET /?q=<img src=x onerror=alert(1)> HTTP/1.1',200,UA));
+  $('src').value=s.join('\n');analyse($('src').value);
+};
+</script>
+</body>
+</html>
