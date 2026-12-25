@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'none'; img-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IOCLens</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -283,9 +284,9 @@ const RX = {
   sha256: /(?<![a-f0-9])[a-f0-9]{64}(?![a-f0-9])/gi,
   sha1:   /(?<![a-f0-9])[a-f0-9]{40}(?![a-f0-9])/gi,
   md5:    /(?<![a-f0-9])[a-f0-9]{32}(?![a-f0-9])/gi,
-  ipv4:   /(?<![\d.\-])(?:\d{1,3}\.){3}\d{1,3}(?![\d.\-])/g,
-  ipv6:   /(?<![:.\w])(?:[a-f0-9]{1,4}:){2,7}[a-f0-9]{1,4}(?![:.\w])/gi,
-  domain: /(?<![\w.@-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?![\w.-])/gi,
+  ipv4:   /(?<![\d.\-])(?:\d{1,3}\.){3}\d{1,3}(?![\d\-]|\.\d)/g,
+  ipv6:   /(?<![:.\w])(?:[a-f0-9]{0,4}:){2,7}[a-f0-9]{0,4}(?![:\w]|\.\w)/gi,
+  domain: /(?<![\w.@-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}(?![\w-]|\.\w)/gi,
   cve:    /\bCVE-(?:19|20)\d{2}-\d{4,7}\b/gi
 };
 
@@ -313,7 +314,7 @@ function extract(raw){
   };
 
   // order matters: greedy composites first, then their components
-  const urls   = consume(RX.url);
+  const urls   = consume(RX.url).map(u=>u.replace(/[.,;:!?]+$/,""));   // sentence punctuation is not part of the URL
   const emails = consume(RX.email);
   const s256   = consume(RX.sha256);
   const s1     = consume(RX.sha1);
@@ -352,7 +353,11 @@ function extract(raw){
 
   (work.match(RX.ipv4)||[]).forEach(classifyIp);
   (work.match(RX.domain)||[]).forEach(classifyDomain);
-  (work.match(RX.ipv6)||[]).forEach(v=>{ if(v.includes("::")||v.split(":").length>=4) add("ipv6",v); });
+  // the URL parser does the real validation, so times and MAC addresses drop out
+  (work.match(RX.ipv6)||[]).forEach(v=>{
+    if(v.split(":").filter(Boolean).length<2) return;
+    try{ new URL(`http://[${v}]/`); add("ipv6",v); }catch(e){}
+  });
   (work.match(RX.cve)||[]).forEach(v=>add("cve",v));
 
   // keep prior selection state across re-renders
